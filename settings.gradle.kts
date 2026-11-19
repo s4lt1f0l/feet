@@ -1,4 +1,4 @@
-rootProject.name = "Odin"
+rootProject.name = "Feet"
 pluginManagement {
 
     repositories {

@@ -4,28 +4,22 @@
   "version": "${mod_version}",
   "name": "${mod_name}",
   "description": "${mod_description}",
-  "authors": ["Odtheking"],
-  "contact": {
-    "homepage": "https://modrinth.com/mod/odin",
-    "sources": "https://github.com/odtheking/Odin",
-    "issues": "https://github.com/odtheking/Odin/issues"
-  },
-  "icon": "assets/odin/icon.png",
+  "authors": [],
   "license": "BSD 3-Clause",
   "environment": "client",
   "entrypoints": {
     "modmenu": [
-      "com.odtheking.odin.clickgui.ModMenuIntegration"
+      "com.feet.clickgui.ModMenuIntegration"
     ],
     "client": [
       {
         "adapter": "kotlin",
-        "value": "com.odtheking.odin.OdinMod"
+        "value": "com.feet.FeetMod"
       }
     ]
   },
   "mixins": [
-    "odin.mixins.json"
+    "feet.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
@@ -33,13 +27,5 @@
     "minecraft": "${minecraft_version_range}",
     "fabric-language-kotlin": "~${fabric_kotlin_version}"
   },
-  "custom": {
-    "modmenu": {
-      "links": {
-        "modmenu.discord": "https://discord.gg/8Fqsg5xBP3"
-      },
-      "update_checker": true
-    }
-  },
-  "accessWidener": "odin.accesswidener"
+  "accessWidener": "feet.accesswidener"
 }

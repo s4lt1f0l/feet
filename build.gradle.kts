@@ -53,7 +53,7 @@ configurations.named("include") {
 }
 
 loom {
-    accessWidenerPath = rootProject.file("src/main/resources/odin.accesswidener")
+    accessWidenerPath = rootProject.file("src/main/resources/feet.accesswidener")
     runConfigs.named("client") {
         generateRunConfig.set(true)
         jvmArguments.addAll(
@@ -80,6 +80,12 @@ afterEvaluate {
 
 tasks {
     processResources {
+        // Declare the expanded properties as inputs so a version bump re-runs this task.
+        listOf(
+            "mod_id", "mod_name", "mod_description", "mod_version", "loader_version",
+            "fabric_api_version", "minecraft_version_range", "fabric_kotlin_version",
+        ).forEach { inputs.property(it, project.property(it).toString()) }
+
         filesMatching("fabric.mod.json") {
             expand(getProperties())
         }
@@ -110,8 +116,8 @@ java {
 publishing {
     publications {
         create<MavenPublication>("maven") {
-            groupId = "com.odtheking"
-            artifactId = "Odin"
+            groupId = "com.feet"
+            artifactId = "Feet"
             version = version
             from(components["java"])
         }
