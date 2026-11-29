@@ -1,5 +1,6 @@
 package com.feet.features.impl.skyblock
 
+import kotlin.math.roundToLong
 import com.feet.FeetMod
 import com.feet.clickgui.settings.impl.ActionSetting
 import com.feet.clickgui.settings.impl.BooleanSetting
@@ -23,6 +24,7 @@ import com.feet.utils.render.text
 import com.feet.utils.skyblock.ChestReward
 import com.feet.utils.skyblock.ChestRewards
 import com.feet.utils.skyblock.Island
+import com.feet.utils.skyblock.KuudraPetLookup
 import com.feet.utils.tracker.FeetItemTracker.Companion.shortFormat
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -48,11 +50,15 @@ object CroesusProfit : Module(
 
     override val areas = setOf(Island.Dungeon, Island.DungeonHub, Island.Kuudra, Island.CrimsonIsle)
     private val previewSection by SectionSetting("Preview")
-    private val showList by BooleanSetting("Show List", true, desc = "List next to the chest GUI: each chest (or item) with its value, cost and profit.")
+    private val showList by BooleanSetting("Show List", true, desc = "Profit list while a Croesus run menu or reward chest GUI is open: each chest (or item) with its value, cost and profit. Move it in the HUD editor (\"Profit List\").")
     private val highlightBest by BooleanSetting("Highlight Best", true, desc = "Outline the most profitable chest in the Croesus menu, and the open button in a chest GUI (green = profit, red = loss).")
     private val profitColor by ColorSetting("Profit Color", Color(60, 220, 110, 0.55f), allowAlpha = true, desc = "Slot highlight color for a profitable chest.")
     private val lossColor by ColorSetting("Loss Color", Color(230, 70, 70, 0.45f), allowAlpha = true, desc = "Slot highlight color for a chest that costs more than it gives.")
     private val keyCost by BooleanSetting("Count Key Cost", true, desc = "Subtract the Dungeon Chest Key / Kuudra Key price when the chest needs one.")
+    private val defaultKuudraKey by SelectorSetting("Default Kuudra Key", KuudraKey.INFERNAL, desc = "Kuudra Paid Chest key when neither the open button nor the GUI's info item names the tier (e.g. already opened chests).")
+    private val essenceSection by SectionSetting("Crimson Essence Bonus")
+    private val petFallback by SelectorSetting("Kuudra Pet", KuudraPetRarity.EPIC, desc = "Used when your profile can't be read. The best Kuudra pet in your pet menu is looked up once per session (first Kuudra chest). Rare +15%, Epic / Legendary +20% Crimson Essence from Kuudra chests.")
+    private val lavaLeechLevel by NumberSetting("Lava Leech Level", 10.0, 0.0..10.0, 1.0, desc = "Lava Leech shard level: +1% Crimson Essence from Kuudra chests per level.")
     private val alertSection by SectionSetting("Big Profit Alert")
     private val alertEnabled by BooleanSetting("Big Profit Alert", true, desc = "Huge flashing title in the middle of the screen when an unopened chest is worth more than the threshold.")
     private val alertThreshold by NumberSetting("Alert Threshold", 20.0, 1.0..500.0, 1.0, desc = "Minimum profit (millions of coins) of one chest to trigger the alert.", unit = "M")
@@ -77,6 +83,29 @@ object CroesusProfit : Module(
         ScreenAlert.BOX_WIDTH to ScreenAlert.BOX_HEIGHT
     }
 
+    /** The profit list as a HUD: move/scale it in the HUD editor. Starts right of screen center (beside a chest GUI). */
+    private val listHud by HUD(
+        "Profit List", "Chest profit list, shown while a Croesus run menu or reward chest GUI is open.",
+        toggleable = false, x = UNPLACED, y = UNPLACED,
+    ) { example ->
+        placeListIfUnplaced()
+        if (!example) return@HUD 0 to 0 // real list is drawn above the chest GUI by the DrawTooltip handler
+        drawLines(this, EXAMPLE_LINES)
+    }
+
+    private fun placeListIfUnplaced() {
+        if (listHud.x > UNPLACED / 2) return
+        listHud.x = mc.window.guiScaledWidth / 2 + 94
+        listHud.y = (mc.window.guiScaledHeight / 2 - 110).coerceAtLeast(2)
+    }
+
+    private val EXAMPLE_LINES = listOf(
+        "§e§lChest Profit §7· Master Catacombs - Floor VII",
+        "§a★ §fBedrock §a+32.5M §8(36.8M - 4.3M key)",
+        "  §fObsidian §a+1.2M §8(3.1M - 1.9M key)",
+        "  §fWood §a+120K",
+    )
+
     private fun exampleTitle() = if (alertStyle == ScreenAlert.Style.FLASHY_AD) "BEDROCK +32.5M!!!" else "Bedrock +32.5M"
 
     private fun centerIfUnplaced() {
@@ -89,7 +118,7 @@ object CroesusProfit : Module(
     private const val EXAMPLE_SUBTITLE = "M7 · Bedrock Chest"
     private val dataSection by SectionSetting("Data")
     private val record by BooleanSetting("Record", true, desc = "Logs chest GUI lore (and the Croesus main menu) to config/feet/croesus-chest-log.jsonl, once per GUI, for debugging.")
-    private val refreshPrices by ActionSetting("Refresh Prices", desc = "Fetch bazaar and lowest BIN prices now.") { ItemPrices.refresh(announce = true) }
+    private val refreshPrices by ActionSetting("Refresh Prices", desc = "Fetch bazaar prices now and re-fetch auction (Coflnet lowest BIN) prices on next use.") { ItemPrices.refresh(announce = true) }
 
     // ---------------------------------------------------------------- model
 
@@ -102,9 +131,10 @@ object CroesusProfit : Module(
         val coinCost: Long,
         val keyId: String?,
         val opened: Boolean,
+        val kuudra: Boolean = false,
     ) {
-        val value: Double = items.sumOf { (ItemPrices.price(it.id) ?: 0.0) * it.amount }
-        val keyPrice: Double = if (keyCost && keyId != null) ItemPrices.price(keyId) ?: 0.0 else 0.0
+        val value: Double = items.sumOf { (unitPrice(it) ?: 0.0) * amountOf(it, kuudra) }
+        val keyPrice: Double = if (keyCost && keyId != null) keyPriceOf(keyId) ?: 0.0 else 0.0
         val cost: Double = coinCost + keyPrice
         val profit: Double = value - cost
     }
@@ -124,13 +154,29 @@ object CroesusProfit : Module(
     private val croesusRunRegex = Regex("^(Master )?(?:The )?Catacombs - (Entrance|Floor [IVX]+)$")
     private val kuudraChestRegex = Regex("^(Free|Paid) Chest$")
 
-    private enum class KuudraKey(val keyName: String, val id: String) {
-        BASIC("Kuudra Key", "KUUDRA_TIER_KEY"),
-        HOT("Hot Kuudra Key", "KUUDRA_HOT_TIER_KEY"),
-        BURNING("Burning Kuudra Key", "KUUDRA_BURNING_TIER_KEY"),
-        FIERY("Fiery Kuudra Key", "KUUDRA_FIERY_TIER_KEY"),
-        INFERNAL("Infernal Kuudra Key", "KUUDRA_INFERNAL_TIER_KEY"),
+    /**
+     * Kuudra keys are Co-op Soulbound (no bazaar / BIN), so they are priced at shop cost: coins + faction material
+     * (Enchanted Mycelium) + 2 Corrupted Nether Star, at bazaar prices. Infernal coins are user-given (2,328,000);
+     * the other tiers are IQ's base coins (160K/320K/600K/1.2M) scaled by the same discount (x0.97), materials 2/4/16/40/80.
+     */
+    enum class KuudraKey(val keyName: String, val id: String, val tierWord: String, val coins: Double, val material: Int) {
+        BASIC("Kuudra Key", "KUUDRA_TIER_KEY", "Basic", 160_000 * 0.97, 2),
+        HOT("Hot Kuudra Key", "KUUDRA_HOT_TIER_KEY", "Hot", 320_000 * 0.97, 4),
+        BURNING("Burning Kuudra Key", "KUUDRA_BURNING_TIER_KEY", "Burning", 600_000 * 0.97, 16),
+        FIERY("Fiery Kuudra Key", "KUUDRA_FIERY_TIER_KEY", "Fiery", 1_200_000 * 0.97, 40),
+        INFERNAL("Infernal Kuudra Key", "KUUDRA_INFERNAL_TIER_KEY", "Infernal", 2_328_000.0, 80);
+
+        val price: Double?
+            get() {
+                val mat = ItemPrices.price("ENCHANTED_MYCELIUM") ?: return null
+                val star = ItemPrices.price("CORRUPTED_NETHER_STAR") ?: return null
+                return coins + material * mat + 2 * star
+            }
     }
+
+    /** Shop cost for Kuudra keys, market price otherwise. Null when unknown / prices not loaded. */
+    private fun keyPriceOf(id: String): Double? =
+        KuudraKey.entries.firstOrNull { it.id == id }?.let { return it.price } ?: ItemPrices.price(id)
 
     private var snapshot: Snapshot? = null
     private var snapshotScreen: AbstractContainerScreen<*>? = null
@@ -151,7 +197,7 @@ object CroesusProfit : Module(
         on<GuiEvent.DrawTooltip> {
             val container = screen as? AbstractContainerScreen<*> ?: return@on
             val snap = current(container)
-            if (showList && snap != null) drawList(guiGraphics, container, snap)
+            if (showList && snap != null) drawList(guiGraphics, snap)
             if (alert.isShowing) {
                 centerIfUnplaced()
                 guiGraphics.drawAtHud(alertHud) { alert.render(this) } // above the GUI and the list
@@ -187,7 +233,7 @@ object CroesusProfit : Module(
         return when {
             croesusRunRegex.matches(title) -> Snapshot(View.CROESUS, title, croesusChests(container))
             dungeonChestRegex.matches(title) -> openChest(container, title, kuudra = false)?.let { Snapshot(View.CHEST, title, listOf(it)) }
-            kuudraChestRegex.matches(title) -> openChest(container, title, kuudra = true)?.let { Snapshot(View.CHEST, title, listOf(it)) }
+            kuudraChestRegex.matches(title) -> run { KuudraPetLookup.fetchOnce(); openChest(container, title, kuudra = true) }?.let { Snapshot(View.CHEST, title, listOf(it)) }
             else -> null
         }
     }
@@ -276,12 +322,42 @@ object CroesusProfit : Module(
         if (items.isEmpty() && unknown.isEmpty()) return null // contents not received yet
 
         val lore = if (button.isEmpty) emptyList() else ChestRewards.costLore(button)
-        val keyId = when {
+        var keyId = when {
             kuudra -> KuudraKey.entries.reversed().firstOrNull { k -> lore.any { it.equals(k.keyName, ignoreCase = true) } }?.id
             lore.any { it == "Dungeon Chest Key" } -> DUNGEON_KEY_ID
             else -> null
         }
-        return ChestPreview(title, buttonSlot, items, unknown, ChestRewards.coinCost(lore), keyId, opened = lore.any { it.contains("already opened", ignoreCase = true) })
+        // Opened Paid Chests drop the "Cost" lines: tier from the GUI's info item (IQ: slot 49), else the setting.
+        if (kuudra && title == "Paid Chest" && keyId == null) keyId = (infoItemTier(container) ?: defaultKuudraKey).id
+        return ChestPreview(title, buttonSlot, items, unknown, ChestRewards.coinCost(lore), keyId, opened = lore.any { it.contains("already opened", ignoreCase = true) }, kuudra = kuudra)
+    }
+
+    private val tierWordRegex = Regex("""\b(Infernal|Fiery|Burning|Hot|Basic)\b""", RegexOption.IGNORE_CASE)
+
+    /** GUI slot 49 (info item) first, then other non-reward slots (18+): a lore line with "Kuudra" + a tier word. */
+    private fun infoItemTier(container: AbstractContainerScreen<*>): KuudraKey? {
+        val slots = container.menu.slots
+        val top = (slots.size - 36).coerceAtLeast(0)
+        val order = listOf(49).filter { it < top } + (18 until top).filter { it != 49 }
+        for (i in order) {
+            val stack = slots[i].item
+            if (stack.isEmpty || isOpenButton(stack)) continue
+            for (line in stack.loreString) {
+                val plain = line.noControlCodes
+                if (!plain.contains("Kuudra", ignoreCase = true)) continue
+                val word = tierWordRegex.find(plain)?.groupValues?.get(1) ?: continue
+                return KuudraKey.entries.first { it.tierWord.equals(word, ignoreCase = true) }
+            }
+        }
+        return null
+    }
+
+    /** Info item (slot 49) lore, for the log. */
+    private fun infoLore(container: AbstractContainerScreen<*>): List<String> {
+        val slots = container.menu.slots
+        if (49 >= (slots.size - 36)) return emptyList()
+        val stack = slots[49].item
+        return if (stack.isEmpty) emptyList() else listOf(stack.hoverName.string.noControlCodes) + stack.loreString.map { it.noControlCodes }
     }
 
     private fun isOpenButton(stack: ItemStack): Boolean =
@@ -289,23 +365,24 @@ object CroesusProfit : Module(
 
     // ---------------------------------------------------------------- drawing
 
-    private fun drawList(graphics: GuiGraphicsExtractor, container: AbstractContainerScreen<*>, snap: Snapshot) {
+    private fun drawList(graphics: GuiGraphicsExtractor, snap: Snapshot) {
         val lines = when (snap.view) {
             View.CROESUS -> croesusLines(snap)
             View.CHEST -> chestLines(snap.chests.first())
         }
         if (lines.isEmpty()) return
+        placeListIfUnplaced()
+        graphics.drawAtHud(listHud) { drawLines(this, lines) }
+    }
+
+    /** Draws [lines] on a dark box at 0,0; returns its size. */
+    private fun drawLines(graphics: GuiGraphicsExtractor, lines: List<String>): Pair<Int, Int> {
         val font = FeetMod.mc.font
         val width = lines.maxOf { font.width(it) } + PAD * 2
         val height = lines.size * LINE + PAD * 2 - 2
-
-        var x = container.leftPos + container.imageWidth + GAP
-        if (x + width > container.width) x = container.leftPos - GAP - width
-        x = x.coerceAtLeast(2)
-        val y = container.topPos.coerceIn(2, (container.height - height - 2).coerceAtLeast(2))
-
-        graphics.fill(x, y, x + width, y + height, BACKGROUND)
-        lines.forEachIndexed { i, line -> graphics.text(line, x + PAD, y + PAD + i * LINE) }
+        graphics.fill(0, 0, width, height, BACKGROUND)
+        lines.forEachIndexed { i, line -> graphics.text(line, PAD, PAD + i * LINE) }
+        return width to height
     }
 
     private fun croesusLines(snap: Snapshot): List<String> {
@@ -327,27 +404,65 @@ object CroesusProfit : Module(
 
     private fun chestLines(chest: ChestPreview): List<String> = buildList {
         add("§e§l${chest.name} §7· Profit")
-        for (item in chest.items.sortedByDescending { (ItemPrices.price(it.id) ?: 0.0) * it.amount }) {
-            val price = ItemPrices.price(item.id)
-            val amount = if (item.amount > 1) "§7${item.amount}x " else ""
-            add(" $amount§f${item.name}§7: ${if (price == null) "§c?" else "§6" + shortFormat(price * item.amount)}")
+        for (item in chest.items.sortedByDescending { (unitPrice(it) ?: 0.0) * amountOf(it, chest.kuudra) }) {
+            val price = unitPrice(item)
+            val total = amountOf(item, chest.kuudra)
+            val boosted = total != item.amount.toDouble()
+            val amount = if (total > 1) "§7${if (boosted) "%,d".format(total.roundToLong()) else item.amount}x " else ""
+            val bonus = if (boosted) " §d(+${essenceBonusPercent()}%)" else ""
+            add(" $amount§f${item.name}$bonus§7: ${if (price == null) "§c?" else "§6" + shortFormat(price * total)}")
         }
         for (name in chest.unknown) add(" §f$name§7: §c?")
+        if (chest.kuudra && chest.items.any { it.id == "ESSENCE_CRIMSON" }) {
+            val pet = profilePet()
+            val source = when {
+                pet != null -> "profile"
+                KuudraPetLookup.failed -> "setting, lookup failed"
+                else -> "setting"
+            }
+            val petName = (pet ?: petFallback).name.lowercase().replaceFirstChar { it.uppercase() }
+            add("§7Essence bonus: §d+${essenceBonusPercent()}% §8($petName pet: $source, Lava Leech ${lavaLeechLevel.toInt()})")
+        }
         if (chest.coinCost > 0) add("§7Cost: §c-${shortFormat(chest.coinCost.toDouble())}")
-        if (chest.keyId != null && keyCost) add("§7Key: §c-${shortFormat(chest.keyPrice)}${if (ItemPrices.price(chest.keyId) == null) " §c(no price)" else ""}")
+        if (chest.keyId != null && keyCost) add("§7Key: §c-${shortFormat(chest.keyPrice)}${if (keyPriceOf(chest.keyId) == null) " §c(no price)" else ""}")
         add("§eProfit: ${profitText(chest.profit)}${unknownMark(chest)}")
         addPriceNotes(this, listOf(chest))
     }
 
     private fun addPriceNotes(lines: MutableList<String>, chests: List<ChestPreview>) {
         if (!ItemPrices.loaded) lines.add("§cPrices not loaded yet.")
-        else if (chests.any { c -> !c.opened && (c.unknown.isNotEmpty() || c.items.any { ItemPrices.price(it.id) == null }) }) lines.add("§c? §7= no price, counted as 0")
+        else if (chests.any { c -> !c.opened && (c.unknown.isNotEmpty() || c.items.any { unitPrice(it) == null }) }) lines.add("§c? §7= no price, counted as 0")
     }
+
+    /** Price of one unit: bazaar, else Coflnet lowest BIN of the SkyBlock id (upgrade stars ignored). */
+    private fun unitPrice(item: ChestReward): Double? = ItemPrices.price(item.id)
+
+    // ---------------------------------------------------------------- crimson essence bonus
+
+    /** Kuudra pet rarities that boost Crimson Essence from Kuudra chests. */
+    enum class KuudraPetRarity(val percent: Int) {
+        NONE(0), RARE(15), EPIC(20), LEGENDARY(20);
+    }
+
+    /** Best Kuudra pet from the profile lookup (SkyCrypt data via Odin's Hypixel proxy); null = unknown → setting. */
+    private fun profilePet(): KuudraPetRarity? = when (KuudraPetLookup.bestTier) {
+        null -> null
+        "RARE" -> KuudraPetRarity.RARE
+        "EPIC" -> KuudraPetRarity.EPIC
+        "LEGENDARY", "MYTHIC" -> KuudraPetRarity.LEGENDARY
+        else -> KuudraPetRarity.NONE // none owned, or Common / Uncommon (no essence perk)
+    }
+
+    private fun essenceBonusPercent(): Int = (profilePet() ?: petFallback).percent + lavaLeechLevel.toInt()
+
+    /** Amount actually received: Kuudra chest Crimson Essence gets pet + Lava Leech bonus (chest shows the base). */
+    private fun amountOf(item: ChestReward, kuudra: Boolean): Double =
+        if (kuudra && item.id == "ESSENCE_CRIMSON") item.amount * (1 + essenceBonusPercent() / 100.0) else item.amount.toDouble()
 
     private fun profitText(profit: Double): String = if (profit >= 0) "§a+${shortFormat(profit)}" else "§c${shortFormat(profit)}"
 
     private fun unknownMark(chest: ChestPreview): String =
-        if (chest.unknown.isNotEmpty() || chest.items.any { ItemPrices.price(it.id) == null }) " §c?" else ""
+        if (chest.unknown.isNotEmpty() || chest.items.any { unitPrice(it) == null }) " §c?" else ""
 
     private const val PAD = 4
     private const val LINE = 10
@@ -403,6 +518,8 @@ object CroesusProfit : Module(
             addProperty("type", snap.view.name.lowercase())
             addProperty("t", System.currentTimeMillis())
             addProperty("title", snap.title)
+            addProperty("sidebarArea", com.feet.utils.navigation.IslandGraphs.scoreboardArea())
+            add("info49", JsonArray().apply { infoLore(container).forEach { add(it) } })
             add("chests", JsonArray().apply {
                 for (c in snap.chests) add(JsonObject().apply {
                     addProperty("name", c.name)

@@ -53,11 +53,12 @@ object KuudraP5Timer : Module(
 ) {
 
     override val areas = setOf(Island.Kuudra)
-    private val timingSection by SectionSetting("Timing")
-    private val dropTicks by NumberSetting("Ticks After Drop", 100, 60..140, 1, desc = "Server ticks from being dropped to y≈23 until the lair teleport (measured: 100).", unit = " ticks")
-    private val riseTicks by NumberSetting("Ticks After Kuudra Rise", 96, 60..140, 1, desc = "Fallback: server ticks from Kuudra first going above y=100 until the lair teleport (measured: 94-98).", unit = " ticks")
-    private val transitionTicks by NumberSetting("Ticks After 25%", 100, 40..200, 1, desc = "Last fallback: server ticks from the Kuudra boss bar reaching 25% (rough, ±1.5s).", unit = " ticks")
-    private val serverSideZero by BooleanSetting("Server-Side Zero", false, desc = "End half your ping early (the server-side moment) instead of when you see the teleport.")
+    // Lair teleport timing, fixed from kuudra-p5-log.jsonl (77 runs, error = lair - predicted):
+    // drop +100 (59 runs: 36x 0, 23x +1), Kuudra rise +97 (4 runs: -1..+2, was 96), bar 25% +110 (4 runs: -15..+31, was 100).
+    private const val DROP_TICKS = 100L
+    private const val RISE_TICKS = 97L
+    private const val BAR_TICKS = 110L
+
     private val displaySection by SectionSetting("Display")
     private val endOnDetect by BooleanSetting("End On Detect", true, desc = "Switch to \"P5!\" as soon as the lair teleport happens, even if the countdown isn't done.")
     private val showTitle by BooleanSetting("Show Title", true, desc = "Shows the countdown as a big centered title.")
@@ -173,7 +174,7 @@ object KuudraP5Timer : Module(
                     if (isDrop) addProperty("drop", true)
                     if (isLair) addProperty("lair", true)
                 }
-                if (isDrop) retarget(r, Source.DROP, tick + dropTicks, tick, ms)
+                if (isDrop) retarget(r, Source.DROP, tick + DROP_TICKS, tick, ms)
                 if (isLair && r.lairTick == null) {
                     r.lairTick = tick - r.anchorTick
                     r.lairMs = ms - r.anchorMs
@@ -286,7 +287,7 @@ object KuudraP5Timer : Module(
         if (!r.kuudraRiseSeen && pos.y > KUUDRA_RISE_Y) {
             r.kuudraRiseSeen = true
             event(r, "kuudra_rise", serverTicks, now) { add("pos", vec(pos)) }
-            retarget(r, Source.KUUDRA, serverTicks + riseTicks, serverTicks, now)
+            retarget(r, Source.KUUDRA, serverTicks + RISE_TICKS, serverTicks, now)
         }
         val last = r.lastKuudraPos
         r.lastKuudraPos = pos
@@ -302,23 +303,21 @@ object KuudraP5Timer : Module(
     /** Milliseconds until the predicted lair teleport, interpolated between server tick packets. */
     private fun remainingMs(r: Run): Long {
         val sinceTick = (System.currentTimeMillis() - lastServerTickMs).coerceIn(0, 50)
-        val offset = if (serverSideZero) ServerUtils.averagePing / 2 else 0
-        return (r.targetTick - serverTicks) * 50 - sinceTick - offset
+        return (r.targetTick - serverTicks) * 50 - sinceTick
     }
 
     private fun start(r: Run, prev: Float, progress: Float, drop: Long?) {
         run?.let { finish(it, "re-anchored") }
         run = r
-        r.targetTick = r.anchorTick + transitionTicks
+        r.targetTick = r.anchorTick + BAR_TICKS
         event(r, "anchor", r.anchorTick, r.anchorMs) {
             addProperty("pingAvg", r.pingAvg); addProperty("tps", r.tps)
             addProperty("barPrev", prev); addProperty("bar", progress)
-            addProperty("transitionTicks", transitionTicks); addProperty("dropTicks", dropTicks); addProperty("riseTicks", riseTicks)
-            addProperty("serverSideZero", serverSideZero)
+            addProperty("transitionTicks", BAR_TICKS); addProperty("dropTicks", DROP_TICKS); addProperty("riseTicks", RISE_TICKS)
         }
         // Dropped shortly before the bar hit 25%: time from that drop.
         if (drop != null && r.anchorTick - drop in 0..DROP_MEMORY_TICKS) {
-            retarget(r, Source.DROP, drop + dropTicks, drop, r.anchorMs)
+            retarget(r, Source.DROP, drop + DROP_TICKS, drop, r.anchorMs)
         }
     }
 

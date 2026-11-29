@@ -35,19 +35,28 @@ object ChestRewards {
     fun coinCost(lore: List<String>): Long =
         lore.firstNotNullOfOrNull { chestCostRegex.find(it)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull() } ?: 0L
 
-    fun isReroll(stack: ItemStack): Boolean =
-        stack.hoverName.string.contains("Reroll", ignoreCase = true) && stack.loreString.any { it.noControlCodes.contains("Kismet Feather") }
+    /** Reroll buttons: dungeon Kismet Feather reroll, Kuudra "Reroll Shard" (WHEEL_OF_FATE). Not rewards. */
+    fun isReroll(stack: ItemStack): Boolean {
+        val name = stack.hoverName.string.noControlCodes.trim()
+        return name.startsWith("Reroll", ignoreCase = true) ||
+            (name.contains("Reroll", ignoreCase = true) && stack.loreString.any { it.noControlCodes.contains("Kismet Feather") })
+    }
 
     /** Rewards in the container part of [container], skipping [button] and GUI filler. Unrecognised names go to [unknown]. */
     fun readRewards(container: AbstractContainerScreen<*>, button: ItemStack, unknown: MutableList<String>? = null): List<ChestReward> {
         val slots = container.menu.slots
         val size = (slots.size - 36).coerceAtLeast(0)
         val out = ArrayList<ChestReward>()
+        // The open button's "Contents" lore names books properly ("Enchanted Book (Strong Vitality V)");
+        // the book item's own lore may only say "Combinable in Anvil".
+        val bookLines = ArrayDeque(if (button.isEmpty) emptyList() else costLore(button).filter { bookLineRegex.matches(it) })
         for (i in 0 until size) {
             val stack = slots[i].item
             if (stack.isEmpty || stack === button || isGuiFiller(stack) || isReroll(stack)) continue
-            val parsed = parse(stack)
-            if (parsed != null) out.add(parsed) else unknown?.add(stack.hoverName.string)
+            var parsed = parse(stack)
+            if (parsed != null && stack.item == Items.ENCHANTED_BOOK && parsed.id.startsWith("ENCHANTMENT_"))
+                bookLines.removeFirstOrNull()?.let { parsed = parsed!!.copy(name = "§9$it") }
+            if (parsed != null) out.add(parsed!!) else unknown?.add(stack.hoverName.string)
         }
         return out
     }
@@ -71,12 +80,12 @@ object ChestRewards {
             val key = enchants.keySet().singleOrNull()
             if (key != null) {
                 val level = enchants.getIntOr(key, 1)
-                return ChestReward("ENCHANTMENT_${key.uppercase(Locale.US)}_$level", stack.count, bookName(stack, plainName))
+                return ChestReward("ENCHANTMENT_${key.uppercase(Locale.US)}_$level", stack.count, bookName(stack, key, level))
             }
         }
 
         val id = stack.itemId
-        if (id.isNotEmpty()) return ChestReward(id, stack.count, displayName)
+        if (id.isNotEmpty()) return ChestReward(id, stack.count, stripStars(displayName))
 
         shardRegex.find(plainName)?.let { m ->
             val shard = m.groupValues[1].uppercase(Locale.US).replace("'S", "").replace("'", "").replace(" ", "_")
@@ -85,8 +94,13 @@ object ChestRewards {
 
         itemReplacements[plainName]?.let { return ChestReward(it, stack.count, displayName) }
         val guess = plainName.uppercase(Locale.US).replace("'", "").replace(" -", "").replace(" ", "_")
-        return if (ItemPrices.price(guess) != null) ChestReward(guess, stack.count, displayName) else null
+        return if (ItemPrices.exists(guess)) ChestReward(guess, stack.count, displayName) else null
     }
+
+    private val starsRegex = Regex("""\s*[✪➊➋➌➍➎]+""")
+
+    /** Removes upgrade stars ("✪✪✪✪✪", master stars "➊".."➎"): prices are per SkyBlock id, stars ignored. */
+    fun stripStars(name: String): String = name.replace(starsRegex, "").trimEnd()
 
     private val bookLineRegex = Regex("^Enchanted Book \\((.+) ([IVXLC]+)\\)$")
     private val amountSuffixRegex = Regex("^(.+?) x([\\d,]+)$")
@@ -107,9 +121,9 @@ object ChestRewards {
         bookLineRegex.find(plain)?.let { m ->
             val key = m.groupValues[1].uppercase(Locale.US).replace("'", "").replace("-", "_").replace(" ", "_")
             val level = romanToInt(m.groupValues[2])
-            val id = listOf("ENCHANTMENT_${key}_$level", "ENCHANTMENT_ULTIMATE_${key}_$level").firstOrNull { ItemPrices.price(it) != null }
+            val id = listOf("ENCHANTMENT_${key}_$level", "ENCHANTMENT_ULTIMATE_${key}_$level").firstOrNull { ItemPrices.exists(it) }
                 ?: return null
-            return ChestReward(id, 1, "§9Book: ${m.groupValues[1]} ${m.groupValues[2]}")
+            return ChestReward(id, 1, "§9Enchanted Book (${m.groupValues[1]} ${m.groupValues[2]})")
         }
 
         shardRegex.find(plain)?.let { m ->
@@ -117,16 +131,29 @@ object ChestRewards {
             return ChestReward("SHARD_$shard", m.groupValues[2].toIntOrNull() ?: 1, plain)
         }
 
-        val (name, amount) = amountSuffixRegex.find(plain)?.let { it.groupValues[1] to (it.groupValues[2].replace(",", "").toIntOrNull() ?: 1) } ?: (plain to 1)
+        val (name, amount) = amountSuffixRegex.find(stripStars(plain))?.let { it.groupValues[1] to (it.groupValues[2].replace(",", "").toIntOrNull() ?: 1) } ?: (plain to 1)
         itemReplacements[name]?.let { return ChestReward(it, amount, name) }
         val guess = name.uppercase(Locale.US).replace("'", "").replace(" -", "").replace(" ", "_")
-        return if (ItemPrices.price(guess) != null) ChestReward(guess, amount, name) else null
+        return if (ItemPrices.exists(guess)) ChestReward(guess, amount, name) else null
     }
 
-    private fun bookName(stack: ItemStack, plainName: String): String {
-        // Reward books are named "Enchanted Book"; the enchant itself is the first lore line.
-        val first = stack.loreString.firstOrNull()?.takeIf { it.isNotBlank() } ?: return plainName
-        return "§9Book: $first"
+    private val enchantLineRegex = Regex("^(.+) ([IVXLC]+)$")
+
+    /** "Enchanted Book (Ultimate Wise I)": enchant from the lore line with a roman level, else from the enchant key. */
+    private fun bookName(stack: ItemStack, key: String, level: Int): String {
+        val fromLore = stack.loreString.asSequence()
+            .map { it.noControlCodes.trim() }
+            .firstOrNull { enchantLineRegex.matches(it) && !it.contains("Combinable", true) && !it.contains("Applicable", true) }
+        val enchant = fromLore ?: (key.split('_')
+            .joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(Locale.US) } } + " " + intToRoman(level))
+        return "§9Enchanted Book ($enchant)"
+    }
+
+    private fun intToRoman(n: Int): String {
+        var x = n
+        val sb = StringBuilder()
+        for ((v, r) in listOf(10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I")) while (x >= v) { sb.append(r); x -= v }
+        return sb.toString()
     }
 
     private val itemReplacements = mapOf(

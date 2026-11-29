@@ -20,15 +20,29 @@ enum class FontChoice {
 
 /**
  * Measures and draws menu text in the font picked in Click GUI settings. Inter is bundled as a TTF font provider
- * (assets/feet/font/inter.json). Every menu text call goes through here so measuring and drawing always agree.
+ * (assets/feet/font/inter_N.json). Every menu text call goes through here so measuring and drawing always agree.
  */
 object GuiFont {
-    private val INTER: FontDescription = FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "inter"))
+    /**
+     * One font definition per oversample (inter_1 .. inter_6): Minecraft draws TTF glyph bitmaps without smoothing,
+     * so the bitmap must be rasterized at the real screen scale. A bigger bitmap shrunk with nearest sampling drops
+     * thin strokes (letters look hollow / broken); a smaller one looks blurry.
+     */
+    private val INTER: Array<FontDescription> = Array(MAX_OVERSAMPLE) { i ->
+        FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "inter_${i + 1}"))
+    }
 
     val active: Boolean get() = ClickGUIModule.font == FontChoice.INTER
 
+    /** Screen pixels per GUI pixel of the menu being drawn: Click GUI Size in the Click GUI, GUI Scale elsewhere. */
+    private fun pixelScale(): Int {
+        val scale = if (mc.gui.screen() === com.feet.clickgui.ClickGUI) ClickGUIModule.clickGuiScale.toDouble()
+        else mc.window.guiScale.toDouble()
+        return Math.round(scale).toInt().coerceIn(1, MAX_OVERSAMPLE)
+    }
+
     fun component(text: String): Component =
-        if (active) Component.literal(text).withStyle { it.withFont(INTER) } else Component.literal(text)
+        if (active) Component.literal(text).withStyle { it.withFont(INTER[pixelScale() - 1]) } else Component.literal(text)
 
     fun width(text: String): Int = if (active) mc.font.width(component(text)) else mc.font.width(text)
 
@@ -37,6 +51,8 @@ object GuiFont {
     /** Word-wrapped lines of [text], already in the menu font. */
     fun split(text: String, width: Int): List<FormattedCharSequence> = mc.font.split(component(text), width)
 }
+
+private const val MAX_OVERSAMPLE = 6
 
 fun GuiGraphicsExtractor.guiText(text: String, x: Int, y: Int, color: Int, shadow: Boolean = false) {
     if (GuiFont.active) text(mc.font, GuiFont.component(text), x, y, color, shadow)

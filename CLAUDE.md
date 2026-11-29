@@ -35,8 +35,11 @@ Toolchain targets Java 25 (Kotlin `jvmTarget = JVM_25`, mixin `compatibilityLeve
 
 **UI**: ClickGUI/HUD editor in `clickgui/`; custom UI framework in `utils/ui/` built on bundled Compose runtime (state via `mutableStateOf`, e.g. `Module.enabled`). Compose runtime is shaded via the `bundled` configuration.
 
-**Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see `IrisCompatability`).
-**BEFORE EACH PROMPT, READ RECAP, AFTER EACH PROMPT, RECAP EVERYTHING YOU DID, RECORD THEM INTO RECAP.md**
-**REMOVE the old builds in libs folder, keep latest build when remove**
-**AFTER EACH SUCCESSFUL BUILD, INSTALL IT: delete old `Feet-*.jar` from Prism instance mods folder `%APPDATA%\PrismLauncher\instances\dungeon 26.3\minecraft\mods\` and copy the new `build/libs/Feet-<version>.jar` there (not the -sources jar). Do it automatically, no need to ask.**
-**YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS**
+Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see `IrisCompatability`).
+### MUST DO:
+- BEFORE EACH PROMPT, READ RECAP, AFTER EACH PROMPT, RECAP EVERYTHING YOU DID, RECORD THEM INTO RECAP.md
+- REMOVE the old builds in libs folder, keep latest build when remove
+- AFTER EACH SUCCESSFUL BUILD, INSTALL IT: delete old `Feet-*.jar` from Prism instance mods folder
+- `%APPDATA%\PrismLauncher\instances\dungeon 26.3\minecraft\mods\` and copy the new `build/libs/Feet-<version>.jar` there (not the -sources jar). Do it automatically, no need to ask.**
+- YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS
+- AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE.

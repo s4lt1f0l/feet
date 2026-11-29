@@ -11,6 +11,7 @@ import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
 import com.feet.features.impl.dungeon.EtherwarpAim
 import com.feet.features.impl.dungeon.RouteGuide
+import com.feet.features.impl.render.CpsCounter
 
 val mainCommand = Commodore("feet") {
     runs {
@@ -40,6 +41,13 @@ val mainCommand = Commodore("feet") {
                 module.toggle()
                 modMessage("§aModule §f${module.name} §ahas been ${if (module.enabled) "enabled" else "disabled"}.")
             }
+        }
+    }
+
+    literal("cps") {
+        literal("reset").runs {
+            CpsCounter.reset()
+            modMessage("Reset CPS max and average.")
         }
     }
 
