@@ -27,8 +27,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object OdinWaypointReader {
 
-    /** A waypoint as stored by Odin. [type] is Odin's WaypointType name, or null for "None". */
-    data class Waypoint(val pos: BlockPos, val type: String?)
+    /**
+     * A waypoint as stored by Odin. [type] is Odin's WaypointType name, or null for "None". [title] is its label, if any.
+     * [color] is its RGB, or null if missing/unparseable. [alpha] is the color's alpha (0 = hidden in Odin).
+     */
+    data class Waypoint(val pos: BlockPos, val type: String?, val title: String? = null, val color: Int? = null, val alpha: Int = 255)
 
     private val odinFolder get() = File(mc.gameDirectory, "config/odin")
     private val packsFolder get() = File(odinFolder, "dungeon-waypoints")
@@ -123,7 +126,7 @@ object OdinWaypointReader {
                 for (element in list.asJsonArray) {
                     val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
                     val pos = parsePos(obj) ?: continue
-                    merged.getOrPut(roomName) { mutableListOf() }.add(Waypoint(pos, parseType(obj)))
+                    merged.getOrPut(roomName) { mutableListOf() }.add(Waypoint(pos, parseType(obj), parseTitle(obj), parseColor(obj), parseAlpha(obj)))
                 }
             }
         }
@@ -136,6 +139,21 @@ object OdinWaypointReader {
         if (obj.get("secret")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) return "SECRET"
         return null
     }
+
+    /** Odin stores colors as "#RRGGBBAA". */
+    private fun parseColor(obj: JsonObject): Int? {
+        val hex = obj.get("color")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.removePrefix("#") ?: return null
+        if (hex.length != 6 && hex.length != 8) return null
+        return hex.substring(0, 6).toIntOrNull(16)
+    }
+
+    private fun parseAlpha(obj: JsonObject): Int {
+        val hex = obj.get("color")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.removePrefix("#") ?: return 255
+        return if (hex.length == 8) hex.substring(6, 8).toIntOrNull(16) ?: 255 else 255
+    }
+
+    private fun parseTitle(obj: JsonObject): String? =
+        obj.get("title")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Mirrors Odin's pack-state normalization: selected packs that exist, plus the edit pack. */
     private fun selectedPacks(available: List<String>): List<String> {

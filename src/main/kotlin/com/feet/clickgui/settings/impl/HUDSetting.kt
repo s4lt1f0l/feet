@@ -7,17 +7,16 @@ import com.feet.FeetMod.mc
 import com.feet.clickgui.HudManager
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
-import com.feet.clickgui.ui.Icon
-import com.feet.clickgui.ui.SWITCH_HEIGHT
-import com.feet.clickgui.ui.SettingRow
-import com.feet.clickgui.ui.Switch
+import com.feet.clickgui.ui.kit.KitChip
+import com.feet.clickgui.ui.kit.KitRow
+import com.feet.clickgui.ui.kit.KitSwitch
 import com.feet.features.Module
-import net.minecraft.resources.Identifier
+import com.feet.utils.ui.compose.clickable
 
 class HUDSetting(
     name: String,
     hud: HudElement,
-    private val toggleable: Boolean = false,
+    val toggleable: Boolean = false,
     desc: String,
     val module: Module,
     val content: @Composable (example: Boolean) -> Unit,
@@ -31,17 +30,13 @@ class HUDSetting(
 
     @Composable
     override fun Content() {
-        SettingRow {
-            if (toggleable) Switch(hud.enabled, onClick = { hud.enabled = !hud.enabled })
-            Icon(MOVEMENT, SWITCH_HEIGHT, onClick = { mc.setScreenAndShow(HudManager) })
+        KitRow {
+            KitChip({ "Move" }).clickable { mc.setScreenAndShow(HudManager) }
+            if (toggleable) KitSwitch(hud.enabled) { hud.enabled = !hud.enabled }
         }
     }
 
     override fun write(gson: Gson): JsonElement = value.write()
 
     override fun read(element: JsonElement, gson: Gson) = value.read(element, toggleable)
-
-    private companion object {
-        val MOVEMENT: Identifier = Identifier.fromNamespaceAndPath("feet", "textures/movementicon.png")
-    }
 }

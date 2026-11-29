@@ -1,0 +1,31 @@
+Feet is BSD 3-Clause (see LICENSE), except the files below.
+
+These files are adapted from SkyHanni (https://github.com/SkyHanniStudios/SkyHanni) and are
+licensed under the GNU Lesser General Public License v2.1 (see SkyHanni-LGPL-2.1.txt):
+
+  src/main/kotlin/com/feet/utils/tracker/ItemTrackerData.kt
+  src/main/kotlin/com/feet/utils/tracker/BucketedItemTrackerData.kt
+  src/main/kotlin/com/feet/utils/tracker/FeetTracker.kt
+  src/main/kotlin/com/feet/utils/tracker/FeetItemTracker.kt
+  src/main/kotlin/com/feet/utils/navigation/Graph.kt
+  src/main/kotlin/com/feet/utils/navigation/GraphUtils.kt
+  src/main/kotlin/com/feet/utils/navigation/ChatActions.kt
+  src/main/kotlin/com/feet/utils/navigation/PathRenderer.kt
+  src/main/kotlin/com/feet/utils/navigation/IslandGraphs.kt
+  src/main/kotlin/com/feet/utils/navigation/NavigateAll.kt
+  src/main/kotlin/com/feet/utils/navigation/IslandAreas.kt
+  src/main/kotlin/com/feet/utils/navigation/NavigationSearch.kt
+  src/main/kotlin/com/feet/features/impl/skyblock/Navigation.kt
+  src/main/kotlin/com/feet/commands/NavigationCommand.kt
+  src/main/kotlin/com/feet/features/impl/render/LavaReplacement.kt
+  src/main/java/com/feet/mixin/mixins/FluidStateModelSetMixin.java
+
+The source code of these files is shipped in the Feet-<version>-sources.jar and must be made
+available to anyone who receives a Feet jar.
+
+Navigation graph data is not bundled: it is downloaded at runtime from SkyHanni-REPO
+(https://github.com/hannibal002/SkyHanni-REPO, MIT License, Copyright (c) 2022 hannibal2)
+and cached in config/feet/graphs.
+
+Font: src/main/resources/assets/feet/font/inter.ttf is Inter (Medium) by The Inter Project Authors
+(https://github.com/rsms/inter), licensed under the SIL Open Font License 1.1 (see Inter-OFL-1.1.txt).

@@ -7,9 +7,9 @@ import com.google.gson.JsonPrimitive
 import com.mojang.blaze3d.platform.InputConstants
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
-import com.feet.clickgui.ui.Pill
-import com.feet.clickgui.ui.SettingRow
-import com.feet.utils.Colors
+import com.feet.clickgui.theme.Tokens
+import com.feet.clickgui.ui.kit.KitChip
+import com.feet.clickgui.ui.kit.KitRow
 import com.feet.utils.ui.compose.onFocusChanged
 import com.feet.utils.ui.compose.onKey
 import com.feet.utils.ui.compose.pointerInput
@@ -36,7 +36,7 @@ class KeybindSetting(
             val key = value
             if (key !== namedKey) {
                 namedKey = key
-                keyName = key.displayName.string
+                keyName = if (key == InputConstants.UNKNOWN) "None" else key.displayName.string
             }
             return keyName
         }
@@ -50,10 +50,11 @@ class KeybindSetting(
     override fun Content() {
         var listening by remember { mutableStateOf(false) }
 
-        SettingRow {
-            Pill(
-                { boundName },
-                color = { if (listening) Colors.MINECRAFT_YELLOW.rgba else Colors.WHITE.rgba },
+        KitRow {
+            KitChip(
+                { if (listening) "Press a key…" else boundName },
+                active = { listening },
+                color = { if (listening) Tokens.accent else if (value == InputConstants.UNKNOWN) Tokens.TEXT_MUTED else Tokens.TEXT },
             )
                 .pointerInput { event ->
                     when {
@@ -62,7 +63,8 @@ class KeybindSetting(
                             listening = false
                         }
                         event.button() == InputConstants.MOUSE_BUTTON_LEFT -> listening = true
-                        else -> return@pointerInput event.button() == InputConstants.MOUSE_BUTTON_RIGHT
+                        event.button() == InputConstants.MOUSE_BUTTON_RIGHT -> value = InputConstants.UNKNOWN
+                        else -> return@pointerInput false
                     }
                     true
                 }

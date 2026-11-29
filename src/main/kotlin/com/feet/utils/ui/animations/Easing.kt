@@ -11,6 +11,10 @@ enum class Easing {
         override fun at(progress: Float): Float =
             if (progress < 0.5f) 4f * progress * progress * progress
             else 1f - (-2f * progress + 2f).pow(3) / 2f
+    },
+
+    EASE_OUT {
+        override fun at(progress: Float): Float = 1f - (1f - progress).pow(3)
     };
 
     abstract fun at(progress: Float): Float

@@ -1,7 +1,7 @@
 package com.feet.features
 
 @ConsistentCopyVisibility
-data class Category private constructor(val name: String, val x: Int, val y: Int) {
+data class Category private constructor(val name: String) {
     companion object {
 
         /**
@@ -10,15 +10,17 @@ data class Category private constructor(val name: String, val x: Int, val y: Int
         val categories: LinkedHashMap<String, Category> = linkedMapOf()
 
         @JvmField
-        val DUNGEON = custom("Dungeon", 10, 10)
+        val DUNGEON = custom("Dungeon")
         @JvmField
-        val BOSS = custom("Boss", 180, 10)
+        val KUUDRA = custom("Kuudra")
         @JvmField
-        val RENDER = custom("Render", 350, 10)
+        val BOSS = custom("Boss")
         @JvmField
-        val SKYBLOCK = custom("Skyblock",520, 10)
+        val RENDER = custom("Render")
         @JvmField
-        val NETHER = custom("Nether",690, 10)
+        val SKYBLOCK = custom("Skyblock")
+        @JvmField
+        val NETHER = custom("Nether")
 
         /**
          * Returns a category with name provided.
@@ -26,6 +28,6 @@ data class Category private constructor(val name: String, val x: Int, val y: Int
          * If a category with the same name has already been made, it won't reallocate.
          * Otherwise, it will be added to [categories].
          */
-        fun custom(name: String, x: Int, y: Int): Category = categories.getOrPut(name) { Category(name, x, y) }
+        fun custom(name: String): Category = categories.getOrPut(name) { Category(name) }
     }
 }

@@ -13,7 +13,10 @@ import com.feet.clickgui.settings.impl.HUDSetting
 import com.feet.clickgui.settings.impl.HudElement
 import com.feet.events.core.EventBus
 import com.feet.clickgui.ClickGUIModule
+import com.feet.clickgui.Toasts
+import com.feet.clickgui.theme.Tokens
 import com.feet.utils.modMessage
+import com.feet.utils.skyblock.Island
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.reflect.full.hasAnnotation
 
@@ -64,6 +67,12 @@ abstract class Module(
     @Transient
     val isDevModule = this::class.hasAnnotation<DevModule>()
 
+    /**
+     * Areas this module works in, shown as a badge in the Click GUI (the row dims elsewhere).
+     * Empty = works anywhere.
+     */
+    open val areas: Set<Island> get() = emptySet()
+
     init {
         if (alwaysActive) {
             @Suppress("LeakingThis")
@@ -96,7 +105,12 @@ abstract class Module(
      */
     open fun onKeybind() {
         toggle()
-        if (ClickGUIModule.enableNotification) modMessage("$name ${if (enabled) "§aenabled" else "§cdisabled"}.")
+        when (ClickGUIModule.toggleNotification) {
+            ClickGUIModule.ToggleNotification.TOAST ->
+                Toasts.show(name, name, if (enabled) "Enabled" else "Disabled", if (enabled) Tokens.SUCCESS else Tokens.TEXT_MUTED)
+            ClickGUIModule.ToggleNotification.CHAT -> modMessage("$name ${if (enabled) "§aenabled" else "§cdisabled"}.")
+            ClickGUIModule.ToggleNotification.OFF -> Unit
+        }
     }
 
     /**
@@ -138,7 +152,7 @@ abstract class Module(
             return when {
                 packageName.contains("dungeon") -> Category.DUNGEON
                 packageName.contains("boss") -> Category.BOSS
-                packageName.contains("nether") -> Category.NETHER
+                packageName.contains("nether") -> Category.KUUDRA
                 packageName.contains("render") -> Category.RENDER
                 packageName.contains("skyblock") -> Category.SKYBLOCK
                 else -> throw IllegalStateException(

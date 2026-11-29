@@ -1,9 +1,10 @@
 package com.feet.features.impl.dungeon
 
+import com.feet.utils.skyblock.Island
 import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
+import com.feet.clickgui.settings.impl.SectionSetting
 import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.clickgui.settings.impl.ColorSetting
-import com.feet.clickgui.settings.impl.DropdownSetting
 import com.feet.clickgui.settings.impl.NumberSetting
 import com.feet.clickgui.settings.impl.SelectorSetting
 import com.feet.events.BlockUpdateEvent
@@ -58,6 +59,8 @@ object EtherwarpAim : Module(
     name = "Etherwarp Aim",
     description = "Shows where to look to Etherwarp onto Odin's dungeon waypoints. Visual only."
 ) {
+
+    override val areas = setOf(Island.Dungeon)
     enum class WaypointFilter(val types: Set<String?>?) {
         ETHERWARP(setOf("ETHERWARP")),
         ETHERWARP_AND_NORMAL(setOf("ETHERWARP", "NORMAL")),
@@ -66,19 +69,19 @@ object EtherwarpAim : Module(
         fun accepts(type: String?): Boolean = types == null || type in types
     }
 
+    private val aimSection by SectionSetting("Aim")
     private val waypointFilter by SelectorSetting("Waypoint Types", WaypointFilter.ETHERWARP, desc = "Which Odin waypoint types get an aim marker.")
     private val readyColor by ColorSetting("Ready Color", Colors.MINECRAFT_GREEN, true, desc = "Color when your current aim lands on the waypoint.")
     private val aimColor by ColorSetting("Aim Color", Colors.MINECRAFT_YELLOW, true, desc = "Color of the aim point to look at.")
     private val failColor by ColorSetting("Unreachable Color", Colors.MINECRAFT_RED, true, desc = "Outline color of waypoints you can't Etherwarp onto from here.")
     private val dotSize by NumberSetting("Dot Size", 4.0, 1.0..12.0, 0.5, desc = "Diameter of the aim dot, in GUI pixels. The dot is drawn on the HUD, so it's always on top.", unit = " px")
+    private val targetSection by SectionSetting("Target Outline")
     private val showTarget by BooleanSetting("Show Target Outline", false, desc = "Also outlines the waypoint block (Odin already draws its own waypoint boxes).")
     private val throughWalls by BooleanSetting("Through Walls", true, desc = "Renders reachable target outlines through blocks. Unreachable outlines are always depth-tested.").withDependency { showTarget }
     private val topFaceOnly by BooleanSetting("Top Face Only", false, desc = "Only aim at the top face of the waypoint block. Faster, but finds fewer shots.")
     private val maxTargets by NumberSetting("Max Targets", 5, 1..10, 1, desc = "Only solve the nearest N waypoints.")
-    private val routeStepOnly by BooleanSetting("Route Step Only", true, desc = "While Route Guide is enabled, only show the dot for its current step (when that step is an Etherwarp).")
+    private val routeStepOnly by BooleanSetting("Route Step Only", true, desc = "While Route Guide is enabled, only show the dot for its current step (unless that step is a Secret).")
 
-    private val advanced by DropdownSetting("Advanced", desc = "Advanced settings.")
-    private val sneakEyeHeight by NumberSetting("Sneak Eye Height", EtherwarpSim.SNEAK_EYE_HEIGHT, 1.0..1.7, 0.01, desc = "Eye height used for Etherwarp while sneaking. Only change if markers are consistently off.").withDependency { advanced }
 
     /** Best aim point found on one face. [isCenter]: it's the exact face center (can't get better). */
     private class FaceAim(val face: Direction, val point: Vec3, val isCenter: Boolean)
@@ -210,7 +213,7 @@ object EtherwarpAim : Module(
      * which runs up to a tick ahead while moving), at sneaking eye height unless using a Conduit while standing.
      */
     private fun solveEye(player: LocalPlayer): Vec3 {
-        val height = if (heldConduit && !player.isShiftKeyDown) EtherwarpSim.STAND_EYE_HEIGHT else sneakEyeHeight
+        val height = if (heldConduit && !player.isShiftKeyDown) EtherwarpSim.STAND_EYE_HEIGHT else EtherwarpSim.SNEAK_EYE_HEIGHT
         return Vec3(player.xLast, player.yLast + height, player.zLast)
     }
 
@@ -273,7 +276,8 @@ object EtherwarpAim : Module(
     }
 
     /** RouteGuide's state version while "Route Step Only" applies, else -1. */
-    private fun routeState(): Int = if (routeStepOnly && RouteGuide.enabled) RouteGuide.stateVersion else -1
+    // Only while the route has a current step: when it's complete (or the room has no route), fall back to normal.
+    private fun routeState(): Int = if (routeStepOnly && RouteGuide.enabled && RouteGuide.hasActiveStep()) RouteGuide.stateVersion else -1
 
     /** Rebuilds the target list. Existing targets keep their old faces as a starting point. */
     private fun plan(room: DungeonRoom, eye: Vec3, distance: Double) {
@@ -291,7 +295,7 @@ object EtherwarpAim : Module(
         val maxSq = (distance + 1) * (distance + 1)
 
         val positions: Sequence<BlockPos> = if (solvedRouteState != -1) {
-            // Following Route Guide: only its current step, and only if that step is an Etherwarp.
+            // Following Route Guide: only its current step, unless that step is a Secret.
             listOfNotNull(RouteGuide.currentEtherwarpPos()).asSequence()
         } else {
             val relative = room.name?.let { OdinWaypointReader.waypoints[it] }.orEmpty()

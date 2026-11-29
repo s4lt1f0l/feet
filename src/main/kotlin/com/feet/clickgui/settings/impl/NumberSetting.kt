@@ -5,18 +5,14 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import com.mojang.blaze3d.platform.InputConstants
-import com.feet.clickgui.GuiTheme
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
-import com.feet.clickgui.ui.SettingRow
-import com.feet.clickgui.ui.animateProgress
-import com.feet.utils.Colors
-import com.feet.utils.render.Corners
-import com.feet.utils.render.circle
-import com.feet.utils.render.roundedRect
-import com.feet.utils.render.roundedRectClipped
 import com.feet.utils.ui.compose.*
-import net.minecraft.client.input.MouseButtonEvent
+import com.feet.clickgui.theme.LocalRowWidth
+import com.feet.clickgui.theme.Tokens
+import com.feet.clickgui.ui.kit.KitRow
+import com.feet.clickgui.ui.kit.KitSlider
+import com.feet.clickgui.ui.kit.KitValueField
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -90,8 +86,13 @@ class NumberSetting<E>(
     @Composable
     override fun Content() {
         Column {
-            SettingRow(height = 18) { Text({ display }) }.clickable {}
-            Slider(percent, { percent = it }).size(GuiTheme.INNER_WIDTH, 11).offset({ GuiTheme.PADDING })
+            KitRow(height = 18) {
+                KitValueField({ display }, onCommit = { typed ->
+                    typed.replace(unit, "").trim().replace(',', '.').toDoubleOrNull()?.let { value = it.asE() }
+                }, filter = { text -> text.filter { it.isDigit() || it == '.' || it == ',' || it == '-' } })
+            }
+            KitSlider(percent) { percent = it }.width(LocalRowWidth.current)
+            Box().height(Tokens.S2)
         }
             .onKey { event ->
                 val steps = when (event.key) {
@@ -110,35 +111,3 @@ class NumberSetting<E>(
         element.asNumber?.let { value = it.toDouble().asE() }
     }
 }
-
-@Composable
-private fun Slider(value: Float, onValueChange: (Float) -> Unit): UiNode {
-    val interaction = remember { InteractionSource() }
-    var dragging by remember { mutableStateOf(false) }
-    val fill = remember { Animatable(value) }
-    SideEffect { if (dragging) fill.snapTo(value) else fill.animateTo(value, 200) }
-    val knob = animateProgress { dragging || interaction.hovered }
-
-    val seek: UiNode.(MouseButtonEvent) -> Unit = { event -> onValueChange(((event.x() - x) / width).toFloat().coerceIn(0f, 1f)) }
-
-    return Canvas { graphics ->
-        val top = y + (height - TRACK_HEIGHT) / 2
-        graphics.roundedRect(x, top, right, top + TRACK_HEIGHT, GuiTheme.surface.rgba, TRACK_CORNERS)
-
-        val filled = (fill.value * width).roundToInt()
-        if (filled > 0) graphics.roundedRectClipped(x, top, right, top + TRACK_HEIGHT, x, top, x + filled, top + TRACK_HEIGHT, GuiTheme.accent.rgba, TRACK_CORNERS)
-        graphics.circle(x + filled, top + TRACK_HEIGHT / 2, 4f + 1.5f * knob.value, Colors.WHITE.rgba)
-    }
-        .hoverable(interaction)
-        .pointerInput(
-            onDrag = {
-                dragging = true
-                seek(it)
-            },
-            onRelease = { dragging = false },
-        ) { event -> (event.button() == InputConstants.MOUSE_BUTTON_LEFT).also { if (it) seek(event) } }
-        .onFocusChanged { if (!it) dragging = false }
-}
-
-private const val TRACK_HEIGHT = 6
-private val TRACK_CORNERS = Corners(3f)

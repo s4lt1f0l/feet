@@ -74,6 +74,19 @@ object LocationUtils {
         currentArea = Island.entries.firstOrNull { area.contains(it.displayName, true) } ?: Island.Unknown
     }
 
+    /**
+     * Reads the current area from the tab list without changing state or posting events.
+     * Works while location tracking is stopped (used by the Click GUI area badges).
+     */
+    fun peekArea(): Island {
+        if (mc.hasSingleplayerServer()) return Island.SinglePlayer
+        if (currentArea != Island.Unknown) return currentArea
+        val area = mc.connection?.onlinePlayers?.firstNotNullOfOrNull { info ->
+            info.tabListDisplayName?.string?.takeIf { it.startsWithOneOf("Area: ", "Dungeon: ") }
+        } ?: return Island.Unknown
+        return Island.entries.firstOrNull { area.contains(it.displayName, true) } ?: Island.Unknown
+    }
+
     /** Always true in singleplayer, so features can be tested locally. */
     fun isCurrentArea(vararg areas: Island): Boolean =
         currentArea == Island.SinglePlayer || areas.any { currentArea == it }

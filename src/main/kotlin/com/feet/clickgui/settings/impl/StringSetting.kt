@@ -7,14 +7,16 @@ import androidx.compose.runtime.setValue
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
-import com.feet.clickgui.GuiTheme
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
-import com.feet.clickgui.ui.SettingRow
-import com.feet.clickgui.ui.TextBox
+import com.feet.clickgui.theme.LocalRowWidth
+import com.feet.clickgui.theme.Tokens
+import com.feet.clickgui.ui.kit.KitRow
+import com.feet.clickgui.ui.kit.KitTextField
+import com.feet.utils.ui.compose.Box
 import com.feet.utils.ui.compose.Column
-import com.feet.utils.ui.compose.offset
-import com.feet.utils.ui.compose.size
+import com.feet.utils.ui.compose.height
+import com.feet.utils.ui.compose.width
 
 class StringSetting(
     name: String,
@@ -35,8 +37,9 @@ class StringSetting(
     @Composable
     override fun Content() {
         Column {
-            SettingRow(height = LABEL_HEIGHT)
-            TextBox(value, { value = it }, placeholder, length).size(GuiTheme.INNER_WIDTH, BOX_HEIGHT).offset({ GuiTheme.PADDING })
+            KitRow(height = LABEL_HEIGHT)
+            KitTextField(value, { value = it }, placeholder, length).width(LocalRowWidth.current)
+            Box().height(Tokens.S2)
         }
     }
 
@@ -47,7 +50,6 @@ class StringSetting(
     }
 
     private companion object {
-        const val LABEL_HEIGHT = 17
-        const val BOX_HEIGHT = 20
+        const val LABEL_HEIGHT = 16
     }
 }

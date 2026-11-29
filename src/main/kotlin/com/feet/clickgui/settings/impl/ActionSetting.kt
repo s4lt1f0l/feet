@@ -1,10 +1,12 @@
 package com.feet.clickgui.settings.impl
 
 import androidx.compose.runtime.Composable
-import com.feet.clickgui.GuiTheme
 import com.feet.clickgui.settings.RenderableSetting
-import com.feet.clickgui.ui.Button
-import com.feet.clickgui.ui.tooltip
+import com.feet.clickgui.theme.LocalRowWidth
+import com.feet.clickgui.theme.Tokens
+import com.feet.clickgui.ui.kit.BUTTON_HEIGHT
+import com.feet.clickgui.ui.kit.KitButton
+import com.feet.clickgui.ui.kit.hint
 import com.feet.utils.ui.compose.Box
 import com.feet.utils.ui.compose.offset
 import com.feet.utils.ui.compose.size
@@ -21,12 +23,9 @@ class ActionSetting(
 
     @Composable
     override fun Content() {
+        val width = LocalRowWidth.current
         Box {
-            Button(name, GuiTheme.ROW_WIDTH - INSET * 2, GuiTheme.ROW_HEIGHT - 4) { action() }.offset({ INSET }, { 2 })
-        }.size(GuiTheme.ROW_WIDTH, GuiTheme.ROW_HEIGHT).tooltip(description)
-    }
-
-    private companion object {
-        const val INSET = 3
+            KitButton(name, fixedWidth = width) { action() }.offset(y = { (Tokens.ROW_HEIGHT + 2 - BUTTON_HEIGHT) / 2 })
+        }.size(width, Tokens.ROW_HEIGHT + 2).hint(description)
     }
 }

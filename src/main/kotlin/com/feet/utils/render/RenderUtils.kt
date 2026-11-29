@@ -379,3 +379,46 @@ object PrimitiveRenderer {
             .setLineWidth(thickness)
     }
 }
+/** A camera-facing rectangle in billboard space: x right, y up, in blocks, relative to the anchor. */
+data class BillboardRect(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val rgba: Int)
+
+/**
+ * Draws camera-facing rectangles plus optional centred text at [pos] (like a nametag).
+ * Rects must not overlap each other (no z-offset between them). [textY] is the text's bottom edge in blocks.
+ */
+fun RenderExtractEvent.drawBillboard(pos: Vec3, rects: List<BillboardRect>, text: String?, textY: Float, textScale: Float, depth: Boolean) {
+    val camera = mc.gameRenderer.mainCamera()
+    val poseStack = context.poseStack()
+    poseStack.pushPose()
+    poseStack.last().pose()
+        .translate(pos.toVector3f())
+        .translate(-camera.position().toVector3f())
+        .rotate(camera.rotation())
+
+    if (rects.isNotEmpty()) {
+        val renderType = resolveQuadRenderType(depth, rects.all { it.rgba.isFullyOpaque() })
+        submitGeometry(poseStack, renderType, depth) { pose, buffer ->
+            val m = pose.pose()
+            for (r in rects) {
+                buffer.addVertex(m, r.x0, r.y0, 0f).setColor(r.rgba)
+                buffer.addVertex(m, r.x1, r.y0, 0f).setColor(r.rgba)
+                buffer.addVertex(m, r.x1, r.y1, 0f).setColor(r.rgba)
+                buffer.addVertex(m, r.x0, r.y1, 0f).setColor(r.rgba)
+            }
+        }
+    }
+
+    if (text != null) {
+        val s = textScale * 0.025f
+        poseStack.pushPose()
+        poseStack.last().pose().translate(0f, textY, 0f).scale(s, -s, s)
+        val displayMode = if (depth) Font.DisplayMode.POLYGON_OFFSET else Font.DisplayMode.SEE_THROUGH
+        val string = Language.getInstance().getVisualOrder(FormattedText.of(text))
+        context.submitNodeCollector().submitText(
+            poseStack, -mc.font.width(text) / 2f, -mc.font.lineHeight.toFloat(), string, true,
+            displayMode, LightCoordsUtil.FULL_BRIGHT, -1, 0, 0
+        )
+        poseStack.popPose()
+    }
+    poseStack.popPose()
+}

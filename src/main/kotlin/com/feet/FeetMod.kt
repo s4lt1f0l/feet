@@ -1,6 +1,7 @@
 package com.feet
 
 import com.feet.commands.mainCommand
+import com.feet.commands.navigationCommand
 import com.feet.events.EventDispatcher
 import com.feet.events.core.EventBus
 import com.feet.features.ModuleManager
@@ -63,6 +64,7 @@ object FeetMod : ClientModInitializer {
 
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             mainCommand.register(dispatcher)
+            navigationCommand.register(dispatcher)
         }
 
         listOf(

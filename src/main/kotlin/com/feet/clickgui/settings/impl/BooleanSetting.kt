@@ -9,8 +9,9 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
-import com.feet.clickgui.ui.SettingRow
-import com.feet.clickgui.ui.Switch
+import com.feet.clickgui.ui.kit.KitRow
+import com.feet.clickgui.ui.kit.KitSwitch
+import com.feet.utils.ui.compose.clickable
 
 class BooleanSetting(
     name: String,
@@ -23,9 +24,7 @@ class BooleanSetting(
 
     @Composable
     override fun Content() {
-        SettingRow {
-            Switch(enabled, onClick = { enabled = !enabled })
-        }
+        KitRow { KitSwitch(enabled) { enabled = !enabled } }.clickable { enabled = !enabled }
     }
 
     override fun write(gson: Gson): JsonElement = JsonPrimitive(enabled)

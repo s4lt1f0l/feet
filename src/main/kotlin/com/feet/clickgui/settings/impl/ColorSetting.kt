@@ -4,7 +4,10 @@ import androidx.compose.runtime.*
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.mojang.blaze3d.platform.InputConstants
-import com.feet.clickgui.GuiTheme
+import com.feet.clickgui.theme.LocalRowWidth
+import com.feet.clickgui.theme.Tokens
+import com.feet.clickgui.ui.kit.*
+import com.feet.FeetMod.mc
 import com.feet.clickgui.settings.RenderableSetting
 import com.feet.clickgui.settings.Saving
 import com.feet.clickgui.ui.*
@@ -20,6 +23,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.resources.Identifier
 import kotlin.math.roundToInt
+import com.feet.clickgui.ui.kit.GuiText
+import com.feet.utils.ui.guiText
+import com.feet.utils.ui.GuiFont
 
 class ColorSetting(
     name: String,
@@ -43,49 +49,45 @@ class ColorSetting(
 
     @Composable
     override fun Content() {
-        var expanded by remember { mutableStateOf(startExpanded) }
-        val color = value
-
-        Column {
-            SettingRow {
-                val outline = remember(color) { color.withAlpha(1f).darker().rgba }
-                Canvas { graphics ->
-                    graphics.roundedRectOutlined(x, y, right, bottom, color.rgba, outline, 1.5f, GuiTheme.RADIUS)
-                }.clickable(onClick = { expanded = !expanded }).size(SWATCH_WIDTH, SWATCH_HEIGHT)
-            }
-            AnimatedVisibility(expanded) {
-                Column {
-                    Gap(GAP)
-                    Row(spacing = GAP) {
-                        SaturationBrightness(color).size(PICKER_WIDTH - (BAR_WIDTH + GAP) * (if (allowAlpha) 2 else 1), PICKER_HEIGHT)
-                        val hue = animateFloatAsState(color.hue, MARKER_DURATION)
-                        Canvas { graphics ->
-                            graphics.roundedTexture(x, y, right, bottom, HUE_GRADIENT, corners = BAR_CORNERS)
-                            graphics.drawMarker(this, hue.value)
-                        }.size(BAR_WIDTH, PICKER_HEIGHT).draggable { _, y -> value = Color(y, value.saturation, value.brightness, value.alphaFloat) }
-                        if (allowAlpha) AlphaBar(color)
-                    }.offset({ GuiTheme.PADDING })
-                    Gap(GAP)
-                    Box {
-                        TextBox(
-                            hex, ::applyHex,
-                            maxLength = hexLength, centered = true, filter = { it.filter(Char::isHex).uppercase() },
-                        ).size(HEX_WIDTH, FIELD_HEIGHT)
-                        Row(spacing = GAP) {
-                            repeat(FAVORITE_SLOTS) { slot ->
-                                Canvas { graphics ->
-                                    val fill = ClickGUIModule.favoriteColors[slot]?.rgba ?: GuiTheme.background.withAlpha(0.4f).rgba
-                                    graphics.roundedRectOutlined(x, y, right, bottom, fill, GuiTheme.surface.rgba, 1f, FAVORITE_RADIUS)
-                                }.size(FIELD_HEIGHT).clickable(onRightClick = { ClickGUIModule.favoriteColors[slot] = value.copy() }) {
-                                    ClickGUIModule.favoriteColors[slot]?.let { value = it.copy() }
-                                }
-                            }
-                        }.offset({ PICKER_WIDTH - FAVORITES_WIDTH })
-                    }.offset({ GuiTheme.PADDING })
-                    Gap(2)
-                }.width(GuiTheme.ROW_WIDTH)
-            }
+        KitRow {
+            GuiText({ "#$hex" }, color = { if (Popover.isOpenFor(this@ColorSetting)) Tokens.TEXT_SECONDARY else Tokens.TEXT_MUTED })
+            lateinit var swatch: UiNode
+            swatch = KitSwatch({ value.rgba }) { Popover.toggle(swatch, this@ColorSetting) { Picker() } }
         }
+    }
+
+    /** Popover content: SV square, hue bar, optional alpha bar, hex field, favorites. */
+    @Composable
+    private fun Picker() {
+        val color = value
+        Column {
+            Row(spacing = GAP) {
+                SaturationBrightness(color).size(PICKER_WIDTH - (BAR_WIDTH + GAP) * (if (allowAlpha) 2 else 1), PICKER_HEIGHT)
+                val hue = animateFloatAsState(color.hue, MARKER_DURATION)
+                Canvas { graphics ->
+                    graphics.roundedTexture(x, y, right, bottom, HUE_GRADIENT, corners = BAR_CORNERS)
+                    graphics.drawMarker(this, hue.value)
+                }.size(BAR_WIDTH, PICKER_HEIGHT).draggable { _, y -> value = Color(y, value.saturation, value.brightness, value.alphaFloat) }
+                if (allowAlpha) AlphaBar(color)
+            }
+            Box().height(GAP + 3)
+            Box {
+                KitTextField(hex, ::applyHex, maxLength = hexLength).width(HEX_WIDTH)
+                Row(spacing = GAP) {
+                    repeat(FAVORITE_SLOTS) { slot ->
+                        Canvas { graphics ->
+                            val saved = ClickGUIModule.favoriteColors[slot]
+                            graphics.roundedRect(x, y, right, bottom, saved?.rgba ?: Tokens.CONTROL, Tokens.R_SMALL)
+                            graphics.roundedOutline(x, y, right, bottom, Tokens.LINE, 1f, Tokens.R_SMALL)
+                            if (saved == null) graphics.guiText("+", x + (width - GuiFont.width("+")) / 2, y + (height - 8) / 2, Tokens.TEXT_MUTED, false)
+                        }.size(TEXT_FIELD_HEIGHT).hint("Click: apply. Right-click: save current color here.")
+                            .clickable(onRightClick = { ClickGUIModule.favoriteColors[slot] = value.copy() }) {
+                                ClickGUIModule.favoriteColors[slot]?.let { value = it.copy() }
+                            }
+                    }
+                }.offset({ PICKER_WIDTH - FAVORITES_WIDTH })
+            }
+        }.width(PICKER_WIDTH)
     }
 
     @Composable
@@ -121,20 +123,18 @@ class ColorSetting(
 
         const val MARKER_DURATION = 100
         const val GAP = 3
-        const val PICKER_WIDTH = GuiTheme.INNER_WIDTH
-        const val PICKER_HEIGHT = 112
+
+        const val PICKER_WIDTH = 150
+        const val PICKER_HEIGHT = 96
         const val BAR_WIDTH = 10
         const val MARKER_RADIUS = 4f
         val BAR_CORNERS = Corners(2f)
 
-        const val FIELD_HEIGHT = 16
-        const val HEX_WIDTH = 60
-        const val FAVORITE_SLOTS = 4
-        const val FAVORITES_WIDTH = FAVORITE_SLOTS * FIELD_HEIGHT + (FAVORITE_SLOTS - 1) * GAP
-        const val FAVORITE_RADIUS = 3f
 
-        const val SWATCH_WIDTH = 22
-        const val SWATCH_HEIGHT = 14
+        const val HEX_WIDTH = 64
+        const val FAVORITE_SLOTS = 4
+        const val FAVORITES_WIDTH = FAVORITE_SLOTS * TEXT_FIELD_HEIGHT + (FAVORITE_SLOTS - 1) * GAP
+
     }
 }
 

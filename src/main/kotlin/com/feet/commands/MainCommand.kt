@@ -59,8 +59,8 @@ val mainCommand = Commodore("feet") {
         }
 
         literal("clickgui").runs {
-            ClickGUIModule.resetPositions()
-            modMessage("Reset click gui positions.")
+            ClickGUI.resetWindowState()
+            modMessage("Reset click gui window state.")
         }
         literal("hud").runs {
             HudManager.resetHUDS()

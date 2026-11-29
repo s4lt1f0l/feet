@@ -27,5 +27,6 @@ enum class Island(val displayName: String) {
     LotusAtoll("Lotus Atoll"),
     TorrhusCanyon("Torrhus Canyon"),
     Safari("Safari"),
+    Galatea("Galatea"),
     Unknown("(Unknown)");
 }

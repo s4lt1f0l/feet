@@ -33,7 +33,10 @@ abstract class FeetScreen(title: Component) : Screen(title) {
 
     override fun charTyped(event: CharacterEvent): Boolean = ui.char(event) || super.charTyped(event)
 
-    override fun keyPressed(event: KeyEvent): Boolean = ui.key(event) || super.keyPressed(event)
+    override fun keyPressed(event: KeyEvent): Boolean = ui.key(event) || unhandledKey(event) || super.keyPressed(event)
+
+    /** Keys the focused widget did not use. Runs before the vanilla screen handling (Esc closes). */
+    protected open fun unhandledKey(event: KeyEvent): Boolean = false
 
     override fun onClose() {
         ui.dismiss()

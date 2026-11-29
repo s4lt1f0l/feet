@@ -88,8 +88,9 @@ object DungeonActions {
         onReceive<ClientboundPlayerPositionPacket> {
             if (lastEtherClick == 0L || System.currentTimeMillis() - lastEtherClick > ETHERWARP_WINDOW_MS) return@onReceive
             lastEtherClick = 0L
-            val position = change.position
-            mc.execute { EtherwarpLandEvent(position).postAndCatch() }
+            // Queued behind the packet's own handling, so the client has applied the teleport by then. Reading the
+            // player's position works for both absolute and relative teleports (the packet field is a delta for relative).
+            mc.execute { mc.player?.position()?.let { EtherwarpLandEvent(it).postAndCatch() } }
         }
     }
 

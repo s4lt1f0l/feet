@@ -5,6 +5,7 @@ package com.feet.features
 import com.mojang.blaze3d.platform.InputConstants
 import com.feet.FeetMod
 import com.feet.FeetMod.mc
+import com.feet.clickgui.Toasts
 import com.feet.clickgui.ClickGUIModule
 import com.feet.clickgui.HudLayer
 import com.feet.clickgui.HudManager
@@ -15,8 +16,15 @@ import com.feet.events.InputEvent
 import com.feet.events.core.on
 import com.feet.features.impl.dungeon.EtherwarpAim
 import com.feet.features.impl.dungeon.RouteGuide
+import com.feet.features.impl.nether.KuudraHitIndicator
+import com.feet.features.impl.nether.KuudraP5Timer
+import com.feet.features.impl.render.LavaReplacement
+import com.feet.features.impl.render.MobHealthBars
 import com.feet.features.impl.render.PeachBlossom
 import com.feet.features.impl.skyblock.Clock
+import com.feet.features.impl.skyblock.CroesusProfit
+import com.feet.features.impl.skyblock.SendCoords
+import com.feet.features.impl.skyblock.Navigation
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.fabricmc.loader.api.FabricLoader
@@ -56,7 +64,7 @@ object ModuleManager {
 
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
-            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide,
+            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, CroesusProfit, SendCoords, LavaReplacement, Navigation,
         )
 
         // hashmap, but would need to keep track when setting values change
@@ -123,5 +131,6 @@ object ModuleManager {
         if (mc.level == null || mc.player == null || mc.gui.screen() == HudManager) return
 
         HudLayer.render(guiGraphics, example = false, mouseX = -1, mouseY = -1)
+        Toasts.render(guiGraphics)
     }
 }

@@ -5,15 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.feet.clickgui.settings.RenderableSetting
-import com.feet.clickgui.ui.Icon
-import com.feet.clickgui.ui.SettingRow
-import com.feet.clickgui.ui.animateProgress
-import com.feet.utils.ui.animations.Easing
-import net.minecraft.resources.Identifier
-import kotlin.math.PI
+import com.feet.clickgui.theme.LocalRowWidth
+import com.feet.clickgui.ui.kit.KitSectionHeader
+import com.feet.clickgui.ui.kit.hint
+import com.feet.utils.ui.compose.width
 
 /**
- * A setting intended to show or hide other settings in the GUI.
+ * A setting intended to show or hide other settings in the GUI (via `withDependency`).
+ * Drawn as a collapsible section header; also ends the previous [SectionSetting].
  *
  * @author Bonsai
  */
@@ -28,15 +27,6 @@ class DropdownSetting(
 
     @Composable
     override fun Content() {
-        SettingRow { hovered ->
-            val turn = animateProgress(enabled, 200, Easing.EASE_IN_OUT)
-            Icon(CHEVRON, CHEVRON_SIZE, hovered = hovered, rotation = { turn.value * QUARTER_TURN }, onClick = { enabled = !enabled })
-        }
-    }
-
-    private companion object {
-        val CHEVRON: Identifier = Identifier.fromNamespaceAndPath("feet", "textures/chevron.png")
-        const val QUARTER_TURN = (PI / 2).toFloat()
-        const val CHEVRON_SIZE = 15
+        KitSectionHeader(name, enabled) { enabled = !enabled }.width(LocalRowWidth.current).hint(description)
     }
 }
