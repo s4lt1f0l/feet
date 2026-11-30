@@ -234,7 +234,11 @@ object CroesusProfit : Module(
             croesusRunRegex.matches(title) -> Snapshot(View.CROESUS, title, croesusChests(container))
             dungeonChestRegex.matches(title) -> openChest(container, title, kuudra = false)?.let { Snapshot(View.CHEST, title, listOf(it)) }
             kuudraChestRegex.matches(title) -> run { KuudraPetLookup.fetchOnce(); openChest(container, title, kuudra = true) }?.let { Snapshot(View.CHEST, title, listOf(it)) }
-            else -> null
+            // Any other run menu (e.g. Kuudra's run at Croesus): chest items whose lore lists "Contents".
+            else -> croesusChests(container).takeIf { it.isNotEmpty() }?.let { chests ->
+                if (chests.any { it.kuudra }) KuudraPetLookup.fetchOnce()
+                Snapshot(View.CROESUS, title, chests)
+            }
         }
     }
 
@@ -264,7 +268,11 @@ object CroesusProfit : Module(
         recentAlerts[chestName] = now
 
         val profit = shortFormat(big.profit)
-        val where = if (snap.view == View.CROESUS) runLabel(snap.title) else "Chest"
+        val where = when {
+            snap.view != View.CROESUS -> "Chest"
+            snap.chests.any { it.kuudra } -> "Kuudra"
+            else -> runLabel(snap.title)
+        }
         val title = when (alertStyle) {
             ScreenAlert.Style.FLASHY_AD -> "${chestName.uppercase()} +$profit!!!"
             ScreenAlert.Style.BIG_PROFIT -> "$chestName +$profit"
@@ -284,7 +292,7 @@ object CroesusProfit : Module(
 
     // ---------------------------------------------------------------- reading
 
-    /** Chests in the Croesus run menu, read from each chest item's lore. */
+    /** Chests in a Croesus run menu (dungeon Wood..Bedrock or Kuudra Free/Paid), read from each chest item's lore. */
     private fun croesusChests(container: AbstractContainerScreen<*>): List<ChestPreview> {
         val out = ArrayList<ChestPreview>()
         val slots = container.menu.slots
@@ -293,7 +301,8 @@ object CroesusProfit : Module(
             val stack = slot.item
             if (stack.isEmpty) continue
             val name = stack.hoverName.string.noControlCodes.trim()
-            if (!dungeonChestRegex.matches(name)) continue
+            val kuudra = kuudraChestRegex.matches(name)
+            if (!kuudra && !dungeonChestRegex.matches(name)) continue
             val lore = stack.loreString.map { it.noControlCodes.trim() }
             val contentsAt = lore.indexOfFirst { it.equals("Contents", ignoreCase = true) }
             if (contentsAt < 0) continue
@@ -305,9 +314,14 @@ object CroesusProfit : Module(
                 ChestRewards.parseLine(line)?.let(items::add) ?: unknown.add(line)
             }
             val costLore = lore.dropWhile { !it.equals("Cost", ignoreCase = true) }
-            val needsKey = costLore.any { it == "Dungeon Chest Key" }
             val opened = lore.any { it.contains("already opened", ignoreCase = true) || it.contains("No more chests", ignoreCase = true) }
-            out += ChestPreview(name.removeSuffix(" Chest"), slot, items, unknown, ChestRewards.coinCost(costLore), if (needsKey) DUNGEON_KEY_ID else null, opened)
+            val keyId = when {
+                kuudra -> KuudraKey.entries.reversed().firstOrNull { k -> costLore.any { it.equals(k.keyName, ignoreCase = true) } }?.id
+                    ?: if (name == "Paid Chest") (infoItemTier(container) ?: defaultKuudraKey).id else null
+                costLore.any { it == "Dungeon Chest Key" } -> DUNGEON_KEY_ID
+                else -> null
+            }
+            out += ChestPreview(name.removeSuffix(" Chest"), slot, items, unknown, ChestRewards.coinCost(costLore), keyId, opened, kuudra = kuudra)
         }
         return out
     }

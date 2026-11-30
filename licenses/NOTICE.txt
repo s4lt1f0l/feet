@@ -29,3 +29,8 @@ and cached in config/feet/graphs.
 
 Font: src/main/resources/assets/feet/font/inter.ttf is Inter (Medium) by The Inter Project Authors
 (https://github.com/rsms/inter), licensed under the SIL Open Font License 1.1 (see Inter-OFL-1.1.txt).
+
+Kuudra 2nd supply safespot coordinates in src/main/kotlin/com/feet/features/impl/nether/KuudraReminders.kt
+(Shop Safe, X Cannon, Square) are taken from IQ (https://github.com/iqaddons/IQ,
+src/client/resources/default-config/iq/new_etherwarp_waypoints.json), licensed under the Apache License 2.0
+(see IQ-Apache-2.0.txt).

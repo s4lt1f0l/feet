@@ -43,3 +43,98 @@ Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see
 - `%APPDATA%\PrismLauncher\instances\dungeon 26.3\minecraft\mods\` and copy the new `build/libs/Feet-<version>.jar` there (not the -sources jar). Do it automatically, no need to ask.**
 - YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS
 - AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE.
+
+## Hypixel Rules (Allowed Modifications)
+
+Feet runs on Hypixel. Official policy: https://support.hypixel.net/hc/en-us/articles/6472550754962-Hypixel-Allowed-Modifications (blocks automated fetches; this is a summary from 2026-11-30, not Hypixel's exact wording; check the official page when in doubt).
+
+**Principle:** a mod is allowed only if it clearly fits an allowed category; otherwise assume it is disallowed. All mod use is at your own risk. Hypixel publishes no full ban list and does not approve mods on request. A loaded mod can get you banned even if the offending feature is unused.
+
+**Allowed categories:**
+- Client performance: FPS/performance only, no gameplay change (e.g. OptiFine).
+- Aesthetic: shaders, resource packs, cosmetic animations. They must not make blocks see-through or change perspective.
+- Cosmetic HUD: restyle the HUD or show info you already have (own armor, own effects). No extra info.
+- Brightness/gamma.
+- Also allowed: Replay Mod (perspective change only in playback), F3+B hitboxes. Lunar/Badlion only if every included mod is allowed on its own.
+
+**Not allowed:**
+- Any **significant advantage** in any game.
+- **Automation** of any gameplay action: auto/burst clicking, macros, auto-sprint, aim assist, scripts. This applies to mods, software and hardware alike.
+- **Changing client–server communication**: mods must be client-side only (no extra, modified or forged packets).
+- Info you wouldn't normally have: mini-maps, other players' health/armor, player distance/range displays, X-ray / see-through blocks.
+- SkyBlock: automated actions, disallowed mods, gathering items/XP/coins with mods or software while AFK, multiboxing.
+
+**How to apply in Feet:**
+- Features stay **visual/informational**. Never rotate the camera, press keys, click, use items, move the player or send game packets on the player's behalf (Etherwarp Aim pattern: "Visual only").
+- Chat/commands are sent only from an explicit user key press, one message per press (Send Coords pattern). Never auto-send on events.
+- Reading packets and calling outside web APIs (prices, profiles) is fine. Never alter what the client sends to Hypixel.
+- Through-wall rendering (ESP, tracers, highlights), hidden-info displays and danger zones are **outside every allowed category**. They are common in SkyBlock QoL mods, but they are a ban risk. Before building one, tell the user it's a gray area and let them decide.
+- If a request would break these rules, say so **before** building and ask.
+
+## Coding Guidelines
+
+Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+
+### 1. Think Before Coding
+
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
+
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
+
+### 2. Simplicity First
+
+**Minimum code that solves the problem. Nothing speculative.**
+
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+
+### 3. Surgical Changes
+
+**Touch only what you must. Clean up only your own mess.**
+
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
+
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
+
+The test: Every changed line should trace directly to the user's request.
+
+### 4. Goal-Driven Execution
+
+**Define success criteria. Loop until verified.**
+
+Transform tasks into verifiable goals:
+- "Add validation" → "Write tests for invalid inputs, then make them pass"
+- "Fix the bug" → "Write a test that reproduces it, then make it pass"
+- "Refactor X" → "Ensure tests pass before and after"
+
+**This project has no test suite:** "verify" means compile (`./gradlew compileKotlin compileJava` or `./gradlew build`) and check in game via the installed jar or `./gradlew runClient`. Say clearly when something is untested in game.
+
+For multi-step tasks, state a brief plan:
+```
+1. [Step] → verify: [check]
+2. [Step] → verify: [check]
+3. [Step] → verify: [check]
+```
+
+Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+---
+
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
