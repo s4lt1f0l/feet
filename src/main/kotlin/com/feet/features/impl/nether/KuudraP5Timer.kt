@@ -1,8 +1,10 @@
 package com.feet.features.impl.nether
 
 import com.feet.FeetMod
+import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.feet.clickgui.settings.impl.SectionSetting
 import com.feet.clickgui.settings.impl.BooleanSetting
+import com.feet.clickgui.settings.impl.ColorSetting
 import com.feet.clickgui.settings.impl.NumberSetting
 import com.feet.events.LevelEvent
 import com.feet.events.RenderExtractEvent
@@ -10,7 +12,9 @@ import com.feet.events.TickEvent
 import com.feet.events.core.on
 import com.feet.events.core.onReceive
 import com.feet.features.Module
+import com.feet.utils.Color
 import com.feet.utils.ServerUtils
+import com.feet.utils.render.drawTracer
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
@@ -62,6 +66,10 @@ object KuudraP5Timer : Module(
     private val displaySection by SectionSetting("Display")
     private val endOnDetect by BooleanSetting("End On Detect", true, desc = "Switch to \"P5!\" as soon as the lair teleport happens, even if the countdown isn't done.")
     private val showTitle by BooleanSetting("Show Title", true, desc = "Shows the countdown as a big centered title.")
+    private val peekSection by SectionSetting("Peek Tracer")
+    private val peekTracer by BooleanSetting("Peek Tracer", true, desc = "In P5 (lair), draws a line to Kuudra while he peeks out of a hole. Hidden behind blocks.")
+    private val tracerColor by ColorSetting("Tracer Color", Color(255, 170, 0), desc = "Color of the peek tracer.").withDependency { peekTracer }
+    private val tracerThickness by NumberSetting("Tracer Thickness", 3.0, 1.0..10.0, 0.5, desc = "Width of the peek tracer.").withDependency { peekTracer }
     private val loggingSection by SectionSetting("Logging")
     private val record by BooleanSetting("Record", true, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) to config/feet/kuudra-p5-log.jsonl.")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
@@ -75,6 +83,12 @@ object KuudraP5Timer : Module(
     private const val DROP_MIN_DIST = 10.0
     private const val DROP_MEMORY_TICKS = 60 // a drop this long before the bar anchor still counts
     private const val KUUDRA_RISE_Y = 100.0
+    // Peek: in P5 Kuudra keeps his Y and pops out of one of 4 holes around the lair center (research log, 63 runs):
+    // E (-75, 12, -104), N (-98, 13, -136), W (-132, 9, -105), S (-105, 11, -76.5), ~28-31 blocks from center,
+    // then slides straight back out. Hide distance unknown (logged only within 32 blocks); 33 is a first guess.
+    private const val LAIR_CENTER_X = -103.5
+    private const val LAIR_CENTER_Z = -106.25
+    private const val PEEK_RADIUS = 33.0
 
     private val logFile = File(FeetMod.configFile, "kuudra-p5-log.jsonl")
 
@@ -109,6 +123,8 @@ object KuudraP5Timer : Module(
     @Volatile private var run: Run? = null
     private var clientTick = 0L
     private var kuudra: MagmaCube? = null
+    /** Set by the lair teleport, cleared on world change. */
+    @Volatile private var inLair = false
 
     init {
         on<TickEvent.Server> {
@@ -117,7 +133,7 @@ object KuudraP5Timer : Module(
         }
 
         on<LevelEvent.Load> {
-            barNames.clear(); barProgress.clear(); kuudra = null; lastDropTick = null
+            barNames.clear(); barProgress.clear(); kuudra = null; lastDropTick = null; inLair = false
             run?.let { finish(it, "world change") }
         }
 
@@ -163,6 +179,7 @@ object KuudraP5Timer : Module(
             val isDrop = dist >= DROP_MIN_DIST && from.y > 50 && to.y in 20.0..26.0
             val isLair = dist >= DROP_MIN_DIST && to.y < 8.0 && Relative.Y !in rel
             if (isDrop && LocationUtils.isCurrentArea(Island.Kuudra)) lastDropTick = tick
+            if (isLair && LocationUtils.isCurrentArea(Island.Kuudra)) inLair = true
             val r = run ?: return@onReceive
             mc.execute {
                 if (run !== r) return@execute
@@ -217,6 +234,14 @@ object KuudraP5Timer : Module(
             val end = r.endClientTick
             if (end != null && clientTick >= end) finish(r, "done")
             else if (now - r.anchorMs > 20_000) finish(r, "timeout")
+        }
+
+        on<RenderExtractEvent> {
+            if (!peekTracer || !inLair) return@on
+            if (kuudra?.isRemoved != false) kuudra = findKuudra()
+            val k = kuudra ?: return@on
+            if (Math.hypot(k.x - LAIR_CENTER_X, k.z - LAIR_CENTER_Z) > PEEK_RADIUS) return@on
+            drawTracer(k.boundingBox.center, tracerColor, depth = true, thickness = tracerThickness.toFloat())
         }
 
         on<RenderExtractEvent> {
@@ -277,11 +302,12 @@ object KuudraP5Timer : Module(
         event(r, "retarget", tick, ms) { addProperty("from", old.name); addProperty("to", source.name); addProperty("targetTicks", target - r.anchorTick) }
     }
 
+    private fun findKuudra(): MagmaCube? = mc.level?.entitiesForRendering()?.firstOrNull {
+        it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0
+    } as MagmaCube?
+
     private fun trackKuudra(r: Run, now: Long) {
-        val level = mc.level ?: return
-        if (kuudra?.isRemoved != false) kuudra = level.entitiesForRendering().firstOrNull {
-            it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0
-        } as MagmaCube?
+        if (kuudra?.isRemoved != false) kuudra = findKuudra()
         val k = kuudra ?: return
         val pos = k.position()
         if (!r.kuudraRiseSeen && pos.y > KUUDRA_RISE_Y) {

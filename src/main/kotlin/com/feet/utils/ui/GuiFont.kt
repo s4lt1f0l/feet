@@ -10,29 +10,29 @@ import net.minecraft.util.FormattedCharSequence
 
 /** Font choice for Feet's menus (Click GUI, HUD editor). HUDs and world text always use Minecraft's font. */
 enum class FontChoice {
-    INTER, MINECRAFT;
+    NOTO_SANS, MINECRAFT;
 
     override fun toString() = when (this) {
-        INTER -> "Inter"
+        NOTO_SANS -> "Noto Sans Bold"
         MINECRAFT -> "Minecraft"
     }
 }
 
 /**
- * Measures and draws menu text in the font picked in Click GUI settings. Inter is bundled as a TTF font provider
- * (assets/feet/font/inter_N.json). Every menu text call goes through here so measuring and drawing always agree.
+ * Measures and draws menu text in the font picked in Click GUI settings. Noto Sans Bold is bundled as a TTF font provider
+ * (assets/feet/font/noto_sans_bold_N.json). Every menu text call goes through here so measuring and drawing always agree.
  */
 object GuiFont {
     /**
-     * One font definition per oversample (inter_1 .. inter_6): Minecraft draws TTF glyph bitmaps without smoothing,
+     * One font definition per oversample (noto_sans_bold_1 .. noto_sans_bold_6): Minecraft draws TTF glyph bitmaps without smoothing,
      * so the bitmap must be rasterized at the real screen scale. A bigger bitmap shrunk with nearest sampling drops
      * thin strokes (letters look hollow / broken); a smaller one looks blurry.
      */
-    private val INTER: Array<FontDescription> = Array(MAX_OVERSAMPLE) { i ->
-        FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "inter_${i + 1}"))
+    private val NOTO_SANS: Array<FontDescription> = Array(MAX_OVERSAMPLE) { i ->
+        FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "noto_sans_bold_${i + 1}"))
     }
 
-    val active: Boolean get() = ClickGUIModule.font == FontChoice.INTER
+    val active: Boolean get() = ClickGUIModule.font == FontChoice.NOTO_SANS
 
     /** Screen pixels per GUI pixel of the menu being drawn: Click GUI Size in the Click GUI, GUI Scale elsewhere. */
     private fun pixelScale(): Int {
@@ -42,7 +42,7 @@ object GuiFont {
     }
 
     fun component(text: String): Component =
-        if (active) Component.literal(text).withStyle { it.withFont(INTER[pixelScale() - 1]) } else Component.literal(text)
+        if (active) Component.literal(text).withStyle { it.withFont(NOTO_SANS[pixelScale() - 1]) } else Component.literal(text)
 
     fun width(text: String): Int = if (active) mc.font.width(component(text)) else mc.font.width(text)
 

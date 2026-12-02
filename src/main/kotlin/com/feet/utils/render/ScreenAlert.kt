@@ -38,8 +38,8 @@ class ScreenAlert {
         }
     }
 
-    /** [color] set = short callout (see [showCallout]) instead of an advertisement [style]. */
-    private class Active(val style: Style, val title: String, val subtitle: String, val start: Long, val duration: Long, val color: Int? = null)
+    /** [color] set = short callout (see [showCallout]) or, with [panel], a static panel (see [showPanel]) instead of an advertisement [style]. */
+    private class Active(val style: Style, val title: String, val subtitle: String, val start: Long, val duration: Long, val color: Int? = null, val panel: Boolean = false)
 
     private var active: Active? = null
 
@@ -56,6 +56,15 @@ class ScreenAlert {
         active = Active(Style.FLASHY_AD, title, subtitle, System.currentTimeMillis(), durationMs, color and 0xFFFFFF)
     }
 
+    /** Static warning panel: full size on the first frame, no animation, gone instantly after [durationMs]. Sound is up to the caller. */
+    fun showPanel(title: String, subtitle: String, color: Int, durationMs: Long = 3000) {
+        active = Active(Style.FLASHY_AD, title, subtitle, System.currentTimeMillis(), durationMs, color and 0xFFFFFF, panel = true)
+    }
+
+    /** Panel preview for the HUD editor. */
+    fun renderPanelPreview(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) =
+        drawPanel(graphics, title, subtitle, color and 0xFFFFFF)
+
     /** Looping callout preview for the HUD editor. */
     fun renderCalloutPreview(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) {
         val age = System.currentTimeMillis() % 1500
@@ -71,6 +80,10 @@ class ScreenAlert {
         if (age >= alert.duration) {
             active = null
             return false
+        }
+        if (alert.panel && alert.color != null) {
+            drawPanel(graphics, alert.title, alert.subtitle, alert.color)
+            return true
         }
         val fade = ((alert.duration - age) / FADE_MS).coerceIn(0f, 1f)
         if (alert.color != null) drawCallout(graphics, alert.title, alert.subtitle, alert.color, age, fade, pop(age))
@@ -176,6 +189,26 @@ class ScreenAlert {
             val subScale = fitScale(subtitle, BOX_WIDTH * 0.6f, 1f, 2f) * pop
             drawScaled(graphics, "§l$subtitle", cx, cy + 5f * scale + 4f + 4f * subScale, subScale, withAlpha(0xFFFFFF, fade))
         }
+    }
+
+    private fun drawPanel(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) {
+        val w = BOX_WIDTH
+        val h = BOX_HEIGHT
+        val e = 3
+        graphics.fill(0, 0, w, h, withAlpha(0x101010, 0.8f))
+        val border = withAlpha(color, 1f)
+        graphics.fill(0, 0, w, e, border)
+        graphics.fill(0, h - e, w, h, border)
+        graphics.fill(0, 0, e, h, border)
+        graphics.fill(w - e, 0, w, h, border)
+        val cx = w / 2f
+        val scale = fitScale(title, w * 0.85f, 1.5f, 4f)
+        val subScale = if (subtitle.isEmpty()) 0f else fitScale(subtitle, w * 0.8f, 1f, 1.5f)
+        val titleH = 9f * scale
+        val subH = if (subtitle.isEmpty()) 0f else 4f + 9f * subScale
+        val top = (h - titleH - subH) / 2f
+        drawScaled(graphics, "§l$title", cx, top + titleH / 2f, scale, withAlpha(color, 1f))
+        if (subtitle.isNotEmpty()) drawScaled(graphics, "§l$subtitle", cx, top + titleH + 4f + 9f * subScale / 2f, subScale, withAlpha(0xFFFFFF, 1f))
     }
 
     // ---------------------------------------------------------------- helpers

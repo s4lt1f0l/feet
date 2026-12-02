@@ -59,16 +59,27 @@ val navigationCommand = Commodore("feetnav", "fnav") {
         }
         runs { search: GreedyString ->
             if (!Navigation.ensureEnabled()) return@runs
-            val parts = search.string.trim().split(Regex("\\s+"))
-            val coords = parts.takeIf { it.size == 3 }?.map { it.toDoubleOrNull() }
-            if (coords != null && coords.all { it != null }) {
-                val location = Vec3(coords[0]!!, coords[1]!!, coords[2]!!)
+            val coords = parseCoords(search.string)
+            if (coords != null) {
                 if (IslandGraphs.currentIslandGraph == null) return@runs modMessage("§cNo navigation data for this island.")
-                IslandGraphs.pathFind(location, "Custom Goal")
-                modMessage("§eStarted navigating to custom goal at §f${parts.joinToString(" ")}")
+                IslandGraphs.pathFind(coords, "Custom Goal")
+                modMessage("§eStarted navigating to custom goal at §f${fmt(coords.x)} ${fmt(coords.y)} ${fmt(coords.z)}")
                 return@runs
             }
             NavigationSearch.search(search.string)
         }
     }
 }
+
+private val NUMBER = Regex("""-?\d+(?:\.\d+)?""")
+/** Leftovers allowed around the 3 numbers: any whitespace incl. no-break/narrow spaces (copied coords), commas, "x:" labels. */
+private val COORD_FILLER = Regex("""[\s\p{Z},:xyzXYZ]*""")
+
+/** "10 127 -938", "10, 127, -938", "x: 10, y: 127, z: -938" (any Unicode spaces) → Vec3; anything else → null. */
+private fun parseCoords(input: String): Vec3? {
+    val nums = NUMBER.findAll(input).map { it.value.toDouble() }.toList()
+    if (nums.size != 3 || !COORD_FILLER.matches(NUMBER.replace(input, ""))) return null
+    return Vec3(nums[0], nums[1], nums[2])
+}
+
+private fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()

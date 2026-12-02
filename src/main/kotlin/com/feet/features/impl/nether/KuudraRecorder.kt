@@ -28,6 +28,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.entity.monster.cubemob.MagmaCube
 import net.minecraft.world.entity.monster.cubemob.Slime
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
@@ -87,7 +88,7 @@ object KuudraRecorder : Module(
             lastHurt = player.hurtTime
             val vehicle = player.vehicle?.id
             if (vehicle != lastVehicle) {
-                log("vehicle") { addProperty("id", vehicle); player.vehicle?.let { addProperty("type", typeOf(it)) }; add("pos", vec(pos)) }
+                log("vehicle") { addProperty("id", vehicle); player.vehicle?.let { addProperty("etype", typeOf(it)) }; add("pos", vec(pos)) }
                 lastVehicle = vehicle
             }
 
@@ -125,7 +126,7 @@ object KuudraRecorder : Module(
             mc.execute {
                 val player = mc.player ?: return@execute
                 if (type == "player" || pos.distanceTo(player.position()) > SPAWN_RANGE) return@execute
-                log("spawn") { addProperty("id", id); addProperty("type", type); add("pos", vec(pos)) }
+                log("spawn") { addProperty("id", id); addProperty("etype", type); add("pos", vec(pos)) }
             }
         }
         onReceive<ClientboundRemoveEntitiesPacket> {
@@ -203,12 +204,12 @@ object KuudraRecorder : Module(
 
     private fun describe(e: Entity) = log("entity") {
         addProperty("id", e.id)
-        addProperty("type", typeOf(e))
+        addProperty("etype", typeOf(e))
         add("pos", vec(e.position()))
         e.customName?.let { addProperty("name", it.string) }
         addProperty("invisible", e.isInvisible)
         addProperty("w", r(e.bbWidth.toDouble())); addProperty("h", r(e.bbHeight.toDouble()))
-        if (e is Slime) addProperty("size", e.size)
+        cubeSize(e)?.let { addProperty("size", it) }
         if (e is LivingEntity) {
             runCatching { addProperty("maxHp", e.getAttributeBaseValue(Attributes.MAX_HEALTH)) }
             val head = e.getItemBySlot(EquipmentSlot.HEAD)
@@ -223,10 +224,11 @@ object KuudraRecorder : Module(
         val level = mc.level ?: return
         val cubes = JsonArray()
         for (e in level.entitiesForRendering()) {
-            if (e !is Slime || e.size < BIG_CUBE_SIZE) continue
+            val size = cubeSize(e) ?: continue
+            if (size < BIG_CUBE_SIZE) continue
             cubes.add(JsonObject().apply {
-                addProperty("id", e.id); addProperty("size", e.size); add("pos", vec(e.position()))
-                addProperty("invisible", e.isInvisible); addProperty("hp", r(e.health.toDouble()))
+                addProperty("id", e.id); addProperty("size", size); add("pos", vec(e.position()))
+                addProperty("invisible", e.isInvisible); addProperty("hp", r((e as LivingEntity).health.toDouble()))
             })
         }
         if (cubes.size() > 0) log("cubes") { add("c", cubes) }
@@ -239,6 +241,9 @@ object KuudraRecorder : Module(
         lastSidebar = lines
         log("sidebar") { add("lines", JsonArray().apply { lines.forEach { add(it) } }) }
     }
+
+    /** MagmaCube is not a Slime subclass in this MC version, so check both. */
+    private fun cubeSize(e: Entity): Int? = (e as? MagmaCube)?.size ?: (e as? Slime)?.size
 
     private fun typeOf(e: Entity) = BuiltInRegistries.ENTITY_TYPE.getKey(e.type).path
 

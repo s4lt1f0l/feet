@@ -27,8 +27,9 @@ Navigation graph data is not bundled: it is downloaded at runtime from SkyHanni-
 (https://github.com/hannibal002/SkyHanni-REPO, MIT License, Copyright (c) 2022 hannibal2)
 and cached in config/feet/graphs.
 
-Font: src/main/resources/assets/feet/font/inter.ttf is Inter (Medium) by The Inter Project Authors
-(https://github.com/rsms/inter), licensed under the SIL Open Font License 1.1 (see Inter-OFL-1.1.txt).
+Font: src/main/resources/assets/feet/font/noto_sans_bold.ttf is Noto Sans (Bold) by The Noto Project Authors
+(https://github.com/notofonts/latin-greek-cyrillic), licensed under the SIL Open Font License 1.1
+(see NotoSans-OFL-1.1.txt).
 
 Kuudra 2nd supply safespot coordinates in src/main/kotlin/com/feet/features/impl/nether/KuudraReminders.kt
 (Shop Safe, X Cannon, Square) are taken from IQ (https://github.com/iqaddons/IQ,
