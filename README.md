@@ -16,7 +16,6 @@ Open the Click GUI with Right Shift or `/feet`; `/feet edithud` opens the HUD ed
   TNT below you.
 - **Kuudra Hit Indicator**: timers for your Ice Spray freeze and Twilight Arrow Poison hits.
 - **Kuudra Reminders**: swap-to-Hollow reminder when supplies are done, line to the 2nd supply safespot.
-- **Kuudra Recorder**: research logger for Kuudra runs.
 
 **SkyBlock**
 - **Croesus Profit**: profit of each dungeon / Kuudra reward chest before you open it, with a big-profit alert.

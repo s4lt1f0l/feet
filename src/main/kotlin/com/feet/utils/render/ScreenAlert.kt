@@ -237,7 +237,10 @@ class ScreenAlert {
 
     // ---------------------------------------------------------------- helpers
 
-    /** Text centered on (x, y), scaled and rotated around its center. */
+    /**
+     * Text centered on (x, y), scaled and rotated around its center. Centers the visible letters: Minecraft's width
+     * includes a 1px gap after the last letter, and integer halving rounded the rest, so text sat a little right.
+     */
     private fun drawScaled(
         graphics: GuiGraphicsExtractor, text: String, x: Float, y: Float, scale: Float, color: Int,
         rotation: Float = 0f, shadow: Boolean = true,
@@ -248,7 +251,8 @@ class ScreenAlert {
         graphics.pose().translate(x, y)
         if (rotation != 0f) graphics.pose().rotate(rotation)
         graphics.pose().scale(scale, scale)
-        graphics.text(font, text, -font.width(text) / 2, -font.lineHeight / 2, color, shadow)
+        graphics.pose().translate(-(font.width(text) - 1) / 2f, (-font.lineHeight / 2).toFloat())
+        graphics.text(font, text, 0, 0, color, shadow)
         graphics.pose().popMatrix()
     }
 

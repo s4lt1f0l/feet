@@ -24,7 +24,14 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
+import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.level.block.state.BlockState
+import java.util.concurrent.ConcurrentLinkedQueue
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
@@ -80,7 +87,7 @@ object KuudraP5Timer : Module(
         textDim(if (example) "§cTNT §f2.3s" else tntText() ?: return@HUD 0 to 0, 0, 0)
     }
     private val loggingSection by SectionSetting("Logging")
-    private val record by BooleanSetting("Record", true, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) to config/feet/kuudra-p5-log.jsonl.")
+    private val record by BooleanSetting("Record", true, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) and, in the lair, block changes + TNT spawns to config/feet/kuudra-p5-log.jsonl.")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
 
     private const val THRESHOLD = 0.2501f
@@ -143,7 +150,20 @@ object KuudraP5Timer : Module(
         on<LevelEvent.Load> {
             barNames.clear(); barProgress.clear(); kuudra = null; lastDropTick = null; inLair = false
             run?.let { finish(it, "world change") }
+            flushLairLog()
         }
+
+        // Lair research (TNT warning blocks): every block change and TNT spawn while in the lair.
+        onReceive<ClientboundBlockUpdatePacket> { logLairBlock(pos, blockState) }
+        onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> logLairBlock(pos, state) } }
+        onReceive<ClientboundAddEntityPacket> {
+            if (!record || !inLair || type != EntityTypes.TNT) return@onReceive
+            lairLog.add(JsonObject().apply {
+                addProperty("type", "lair_tnt"); addProperty("t", System.currentTimeMillis()); addProperty("tick", serverTicks)
+                add("pos", vec(Vec3(x, y, z)))
+            }.toString())
+        }
+        on<TickEvent.End> { if (lairLog.size >= 500) flushLairLog() }
 
         onReceive<ClientboundBossEventPacket> {
             dispatch(object : ClientboundBossEventPacket.Handler {
@@ -417,6 +437,29 @@ object KuudraP5Timer : Module(
             addProperty("ms", ms - r.anchorMs)
             build()
         })
+    }
+
+    /** Lair research lines (written on the netty thread), appended to [logFile] by [flushLairLog]. */
+    private val lairLog = ConcurrentLinkedQueue<String>()
+
+    private fun logLairBlock(pos: BlockPos, state: BlockState) {
+        if (!record || !inLair) return
+        lairLog.add(JsonObject().apply {
+            addProperty("type", "lair_block"); addProperty("t", System.currentTimeMillis()); addProperty("tick", serverTicks)
+            add("pos", JsonArray().apply { add(pos.x); add(pos.y); add(pos.z) })
+            addProperty("block", BuiltInRegistries.BLOCK.getKey(state.block).toString())
+        }.toString())
+    }
+
+    private fun flushLairLog() {
+        if (lairLog.isEmpty()) return
+        try {
+            FileWriter(logFile, Charsets.UTF_8, true).buffered().use { w ->
+                while (true) { w.write(lairLog.poll() ?: break); w.newLine() }
+            }
+        } catch (e: Exception) {
+            FeetMod.logger.warn("Couldn't write lair log", e)
+        }
     }
 
     private fun vec(v: Vec3) = JsonArray().apply { add(round(v.x)); add(round(v.y)); add(round(v.z)) }

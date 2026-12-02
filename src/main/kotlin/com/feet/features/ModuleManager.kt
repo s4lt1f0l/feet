@@ -18,7 +18,6 @@ import com.feet.features.impl.dungeon.EtherwarpAim
 import com.feet.features.impl.dungeon.RouteGuide
 import com.feet.features.impl.nether.KuudraHitIndicator
 import com.feet.features.impl.nether.KuudraP5Timer
-import com.feet.features.impl.nether.KuudraRecorder
 import com.feet.features.impl.nether.KuudraReminders
 import com.feet.features.impl.render.CpsCounter
 import com.feet.features.impl.render.LavaReplacement
@@ -67,7 +66,7 @@ object ModuleManager {
 
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
-            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraRecorder, KuudraReminders, CroesusProfit, SendCoords, LavaReplacement, Navigation, CpsCounter,
+            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, CroesusProfit, SendCoords, LavaReplacement, Navigation, CpsCounter,
         )
 
         // hashmap, but would need to keep track when setting values change

@@ -12,7 +12,8 @@ import javax.imageio.ImageIO
 import javax.imageio.metadata.IIOMetadataNode
 
 /**
- * Animated GIF read from [file], one GPU texture per frame. The file is checked about once a second, so replacing or
+ * Animated GIF read from [file], one GPU texture per frame. A white background touching the edges is made transparent
+ * and the empty margin cropped away. The file is checked about once a second, so replacing or
  * deleting it takes effect without a restart. Use only on the render thread.
  */
 class GifTexture(private val file: File, private val name: String) {
@@ -100,11 +101,58 @@ class GifTexture(private val file: File, private val name: String) {
                     }
                 }
                 g.dispose()
-                return out
+                return cropToContent(out.onEach { clearBackground(it.first) })
             }
         } finally {
             reader.dispose()
         }
+    }
+
+    /** Makes near-white (or already clear) pixels connected to the image edge transparent; white inside the picture stays. */
+    private fun clearBackground(image: BufferedImage) {
+        val w = image.width
+        val h = image.height
+        val seen = BooleanArray(w * h)
+        val stack = ArrayDeque<Int>()
+        fun push(x: Int, y: Int) {
+            val i = y * w + x
+            if (seen[i]) return
+            seen[i] = true
+            val argb = image.getRGB(x, y)
+            val a = argb ushr 24
+            val r = argb shr 16 and 0xFF
+            val gr = argb shr 8 and 0xFF
+            val b = argb and 0xFF
+            if (a < 16 || (r >= WHITE_MIN && gr >= WHITE_MIN && b >= WHITE_MIN)) stack.addLast(i)
+        }
+        for (x in 0 until w) { push(x, 0); push(x, h - 1) }
+        for (y in 0 until h) { push(0, y); push(w - 1, y) }
+        while (stack.isNotEmpty()) {
+            val i = stack.removeLast()
+            val x = i % w
+            val y = i / w
+            image.setRGB(x, y, 0)
+            if (x > 0) push(x - 1, y)
+            if (x < w - 1) push(x + 1, y)
+            if (y > 0) push(x, y - 1)
+            if (y < h - 1) push(x, y + 1)
+        }
+    }
+
+    /** Crops every frame to the box holding any visible pixel of any frame, and updates [width] / [height]. */
+    private fun cropToContent(frames: List<Pair<BufferedImage, Int>>): List<Pair<BufferedImage, Int>> {
+        var x0 = Int.MAX_VALUE; var y0 = Int.MAX_VALUE; var x1 = -1; var y1 = -1
+        for ((image, _) in frames) for (y in 0 until image.height) for (x in 0 until image.width) {
+            if (image.getRGB(x, y) ushr 24 < 16) continue
+            if (x < x0) x0 = x
+            if (y < y0) y0 = y
+            if (x > x1) x1 = x
+            if (y > y1) y1 = y
+        }
+        if (x1 < 0) return frames // nothing visible: keep as is
+        width = x1 - x0 + 1
+        height = y1 - y0 + 1
+        return frames.map { (image, delay) -> image.getSubimage(x0, y0, width, height) to delay }
     }
 
     private fun child(node: Node, name: String): IIOMetadataNode? {
@@ -118,5 +166,6 @@ class GifTexture(private val file: File, private val name: String) {
 
     private companion object {
         const val MAX_FRAMES = 200
+        const val WHITE_MIN = 230 // background removal: R, G and B all at least this
     }
 }
