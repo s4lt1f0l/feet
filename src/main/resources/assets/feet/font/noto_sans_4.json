@@ -1,6 +1,0 @@
-{
-  "providers": [
-    { "type": "ttf", "file": "feet:noto_sans.ttf", "size": 9.0, "oversample": 4.0, "shift": [0.0, 0.5] },
-    { "type": "reference", "id": "minecraft:default" }
-  ]
-}
