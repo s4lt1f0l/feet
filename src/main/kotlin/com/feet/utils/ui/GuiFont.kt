@@ -13,32 +13,31 @@ enum class FontChoice {
     NOTO_SANS, MINECRAFT;
 
     override fun toString() = when (this) {
-        NOTO_SANS -> "Noto Sans Bold"
+        NOTO_SANS -> "Noto Sans"
         MINECRAFT -> "Minecraft"
     }
 }
 
 /**
- * Measures and draws menu text in the font picked in Click GUI settings. Noto Sans Bold is bundled as a TTF font provider
- * (assets/feet/font/noto_sans_bold_N.json). Every menu text call goes through here so measuring and drawing always agree.
+ * Measures and draws menu text in the font picked in Click GUI settings. Noto Sans is bundled as a TTF font provider
+ * (assets/feet/font/noto_sans_N.json). Every menu text call goes through here so measuring and drawing always agree.
  */
 object GuiFont {
     /**
-     * One font definition per oversample (noto_sans_bold_1 .. noto_sans_bold_6): Minecraft draws TTF glyph bitmaps without smoothing,
+     * One font definition per oversample (noto_sans_1 .. noto_sans_6): Minecraft draws TTF glyph bitmaps without smoothing,
      * so the bitmap must be rasterized at the real screen scale. A bigger bitmap shrunk with nearest sampling drops
      * thin strokes (letters look hollow / broken); a smaller one looks blurry.
      */
     private val NOTO_SANS: Array<FontDescription> = Array(MAX_OVERSAMPLE) { i ->
-        FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "noto_sans_bold_${i + 1}"))
+        FontDescription.Resource(Identifier.fromNamespaceAndPath("feet", "noto_sans_${i + 1}"))
     }
 
     val active: Boolean get() = ClickGUIModule.font == FontChoice.NOTO_SANS
 
-    /** Screen pixels per GUI pixel of the menu being drawn: Click GUI Size in the Click GUI, GUI Scale elsewhere. */
+    /** Screen pixels per GUI pixel of the menu being drawn: the applied Click GUI Size in the Click GUI, GUI Scale elsewhere. */
     private fun pixelScale(): Int {
-        val scale = if (mc.gui.screen() === com.feet.clickgui.ClickGUI) ClickGUIModule.clickGuiScale.toDouble()
-        else mc.window.guiScale.toDouble()
-        return Math.round(scale).toInt().coerceIn(1, MAX_OVERSAMPLE)
+        val scale = if (mc.gui.screen() === com.feet.clickgui.ClickGUI) com.feet.clickgui.ClickGUI.pixelSize else mc.window.guiScale
+        return scale.coerceIn(1, MAX_OVERSAMPLE)
     }
 
     fun component(text: String): Component =

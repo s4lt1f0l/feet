@@ -38,10 +38,16 @@ class ScreenAlert {
         }
     }
 
-    /** [color] set = short callout (see [showCallout]) or, with [panel], a static panel (see [showPanel]) instead of an advertisement [style]. */
-    private class Active(val style: Style, val title: String, val subtitle: String, val start: Long, val duration: Long, val color: Int? = null, val panel: Boolean = false)
+    /** ARGB colors of a [showPanel] panel. */
+    data class PanelColors(val title: Int, val border: Int, val background: Int, val subtitle: Int = -1)
+
+    /** [color] set = short callout (see [showCallout]); [panel] set = static panel (see [showPanel]); else an advertisement [style]. */
+    private class Active(val style: Style, val title: String, val subtitle: String, val start: Long, val duration: Long, val color: Int? = null, val panel: (() -> PanelColors)? = null)
 
     private var active: Active? = null
+
+    /** Flashy Ad only: drawn left and right of the title when the GIF file exists. */
+    var sideGif: GifTexture? = null
 
     /** Shows [title] / [subtitle] for [durationMs]. With [sound], three rising level-up dings. */
     fun show(style: Style, title: String, subtitle: String, durationMs: Long = 3000, sound: Boolean = true) {
@@ -56,14 +62,17 @@ class ScreenAlert {
         active = Active(Style.FLASHY_AD, title, subtitle, System.currentTimeMillis(), durationMs, color and 0xFFFFFF)
     }
 
-    /** Static warning panel: full size on the first frame, no animation, gone instantly after [durationMs]. Sound is up to the caller. */
-    fun showPanel(title: String, subtitle: String, color: Int, durationMs: Long = 3000) {
-        active = Active(Style.FLASHY_AD, title, subtitle, System.currentTimeMillis(), durationMs, color and 0xFFFFFF, panel = true)
+    /**
+     * Static warning panel: full size on the first frame, no animation, gone instantly after [durationMs].
+     * [colors] is read every frame, so setting changes show at once. Sound is up to the caller.
+     */
+    fun showPanel(title: String, subtitle: String, colors: () -> PanelColors, durationMs: Long = 3000) {
+        active = Active(Style.FLASHY_AD, title, subtitle, System.currentTimeMillis(), durationMs, panel = colors)
     }
 
     /** Panel preview for the HUD editor. */
-    fun renderPanelPreview(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) =
-        drawPanel(graphics, title, subtitle, color and 0xFFFFFF)
+    fun renderPanelPreview(graphics: GuiGraphicsExtractor, title: String, subtitle: String, colors: PanelColors) =
+        drawPanel(graphics, title, subtitle, colors)
 
     /** Looping callout preview for the HUD editor. */
     fun renderCalloutPreview(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) {
@@ -81,8 +90,8 @@ class ScreenAlert {
             active = null
             return false
         }
-        if (alert.panel && alert.color != null) {
-            drawPanel(graphics, alert.title, alert.subtitle, alert.color)
+        if (alert.panel != null) {
+            drawPanel(graphics, alert.title, alert.subtitle, alert.panel())
             return true
         }
         val fade = ((alert.duration - age) / FADE_MS).coerceIn(0f, 1f)
@@ -138,8 +147,23 @@ class ScreenAlert {
             drawScaled(graphics, if (i % 2 == 0) "✦" else "★", sx, sy, 1.5f + abs(sin(t * 8f + i)) * 1.2f, color, rotation = t * 6f + i)
         }
 
+        // Side GIFs: flush inside the band (between its stripes, against both ends), at most a quarter of the width
+        // each; the title shrinks to fit between them.
+        var titleWidth = w * 0.9f
+        val gif = sideGif
+        val frame = gif?.frame(System.currentTimeMillis())
+        if (gif != null && frame != null) {
+            val gTop = top + 2
+            val gh = (bandH - 4).coerceAtLeast(1)
+            val gw = (gh * gif.width / gif.height.coerceAtLeast(1)).coerceAtMost(w / 4)
+            val tint = withAlpha(0xFFFFFF, fade)
+            graphics.roundedTexture(0, gTop, gw, gTop + gh, frame, tint)
+            graphics.roundedTexture(w - gw, gTop, w, gTop + gh, frame, tint)
+            titleWidth = (w - 2 * (gw + 6)).toFloat()
+        }
+
         // Title: rainbow per letter, pulsing, shaking, wobbling.
-        val scale = fitScale(title, w * 0.9f, 1.5f, 6f) * pop * (1f + 0.08f * sin(t * 14f))
+        val scale = fitScale(title, titleWidth, 1.5f, 6f) * pop * (1f + 0.08f * sin(t * 14f))
         val shakeX = sin(t * 71f) * 2f + sin(t * 37f) * 1.2f
         val shakeY = cos(t * 63f) * 1.5f
         drawRainbow(graphics, title, cx + shakeX, cy + shakeY, scale, sin(t * 9f) * 0.07f, t, fade)
@@ -191,12 +215,12 @@ class ScreenAlert {
         }
     }
 
-    private fun drawPanel(graphics: GuiGraphicsExtractor, title: String, subtitle: String, color: Int) {
+    private fun drawPanel(graphics: GuiGraphicsExtractor, title: String, subtitle: String, colors: PanelColors) {
         val w = BOX_WIDTH
         val h = BOX_HEIGHT
         val e = 3
-        graphics.fill(0, 0, w, h, withAlpha(0x101010, 0.8f))
-        val border = withAlpha(color, 1f)
+        graphics.fill(0, 0, w, h, colors.background)
+        val border = colors.border
         graphics.fill(0, 0, w, e, border)
         graphics.fill(0, h - e, w, h, border)
         graphics.fill(0, 0, e, h, border)
@@ -207,8 +231,8 @@ class ScreenAlert {
         val titleH = 9f * scale
         val subH = if (subtitle.isEmpty()) 0f else 4f + 9f * subScale
         val top = (h - titleH - subH) / 2f
-        drawScaled(graphics, "§l$title", cx, top + titleH / 2f, scale, withAlpha(color, 1f))
-        if (subtitle.isNotEmpty()) drawScaled(graphics, "§l$subtitle", cx, top + titleH + 4f + 9f * subScale / 2f, subScale, withAlpha(0xFFFFFF, 1f))
+        drawScaled(graphics, "§l$title", cx, top + titleH / 2f, scale, colors.title)
+        if (subtitle.isNotEmpty()) drawScaled(graphics, "§l$subtitle", cx, top + titleH + 4f + 9f * subScale / 2f, subScale, colors.subtitle)
     }
 
     // ---------------------------------------------------------------- helpers

@@ -28,7 +28,9 @@ class NumberSetting<E>(
     range: ClosedFloatingPointRange<Double>,
     increment: Number = 1,
     desc: String,
-    private val unit: String = ""
+    private val unit: String = "",
+    /** Extra text shown after the value in brackets, e.g. the value actually applied; null = none. */
+    private val note: () -> String? = { null },
 ) : RenderableSetting<E>(name, desc), Saving where E : Number, E : Comparable<E> {
 
     constructor(
@@ -87,8 +89,8 @@ class NumberSetting<E>(
     override fun Content() {
         Column {
             KitRow(height = 18) {
-                KitValueField({ display }, onCommit = { typed ->
-                    typed.replace(unit, "").trim().replace(',', '.').toDoubleOrNull()?.let { value = it.asE() }
+                KitValueField({ note()?.let { "$display ($it)" } ?: display }, onCommit = { typed ->
+                    typed.substringBefore('(').replace(unit, "").trim().replace(',', '.').toDoubleOrNull()?.let { value = it.asE() }
                 }, filter = { text -> text.filter { it.isDigit() || it == '.' || it == ',' || it == '-' } })
             }
             KitSlider(percent) { percent = it }.width(LocalRowWidth.current)

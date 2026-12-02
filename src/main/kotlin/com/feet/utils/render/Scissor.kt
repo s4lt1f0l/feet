@@ -8,7 +8,8 @@ import org.joml.Vector2f
 import kotlin.math.*
 
 fun GuiGraphicsExtractor.pushScissor(x0: Int, y0: Int, x1: Int, y1: Int) {
-    scissorStack.push(ScreenRectangle(x0, y0, x1 - x0, y1 - y0).transformOutward(pose()))
+    // Nearest, not outward: under a fractional scale (Click GUI) outward rounding leaks up to a whole GUI pixel.
+    scissorStack.push(ScreenRectangle(x0, y0, x1 - x0, y1 - y0).transformOutward(pose(), nearest = true))
 }
 
 inline fun GuiGraphicsExtractor.scissored(x0: Int, y0: Int, x1: Int, y1: Int, block: () -> Unit) {
@@ -48,7 +49,7 @@ fun GuiGraphicsExtractor.pushPixelSnap(x: Int, y: Int, width: Int, height: Int):
     return true
 }
 
-fun ScreenRectangle.transformOutward(pose: Matrix3x2fc): ScreenRectangle {
+fun ScreenRectangle.transformOutward(pose: Matrix3x2fc, nearest: Boolean = false): ScreenRectangle {
     val corner = scratch
     val l = left().toFloat()
     val t = top().toFloat()
@@ -73,6 +74,11 @@ fun ScreenRectangle.transformOutward(pose: Matrix3x2fc): ScreenRectangle {
     minX = min(minX, corner.x); maxX = max(maxX, corner.x)
     minY = min(minY, corner.y); maxY = max(maxY, corner.y)
 
+    if (nearest) {
+        val left = round(minX).toInt()
+        val top = round(minY).toInt()
+        return ScreenRectangle(left, top, round(maxX).toInt() - left, round(maxY).toInt() - top)
+    }
     val left = floor(minX).toInt()
     val top = floor(minY).toInt()
     return ScreenRectangle(left, top, ceil(maxX).toInt() - left, ceil(maxY).toInt() - top)

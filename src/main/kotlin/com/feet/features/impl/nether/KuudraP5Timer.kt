@@ -15,12 +15,14 @@ import com.feet.features.Module
 import com.feet.utils.Color
 import com.feet.utils.ServerUtils
 import com.feet.utils.render.drawTracer
+import com.feet.utils.render.textDim
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.dungeon.DungeonTracking
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
@@ -30,6 +32,9 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.BossEvent
 import net.minecraft.world.entity.Relative
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.item.DyeColor
+import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.entity.monster.cubemob.MagmaCube
 import net.minecraft.world.phys.Vec3
 import java.io.File
@@ -67,9 +72,13 @@ object KuudraP5Timer : Module(
     private val endOnDetect by BooleanSetting("End On Detect", true, desc = "Switch to \"P5!\" as soon as the lair teleport happens, even if the countdown isn't done.")
     private val showTitle by BooleanSetting("Show Title", true, desc = "Shows the countdown as a big centered title.")
     private val peekSection by SectionSetting("Peek Tracer")
-    private val peekTracer by BooleanSetting("Peek Tracer", true, desc = "In P5 (lair), draws a line to Kuudra while he peeks out of a hole. Hidden behind blocks.")
+    private val peekTracer by BooleanSetting("Peek Tracer", true, desc = "In P5 (lair), draws a line to Kuudra the whole time. Hidden behind blocks.")
     private val tracerColor by ColorSetting("Tracer Color", Color(255, 170, 0), desc = "Color of the peek tracer.").withDependency { peekTracer }
     private val tracerThickness by NumberSetting("Tracer Thickness", 3.0, 1.0..10.0, 0.5, desc = "Width of the peek tracer.").withDependency { peekTracer }
+    private val tntSection by SectionSetting("TNT Timer")
+    private val tntHud by HUD("P5 TNT Timer", "In P5 (lair), while a colored TNT warning block is below you (even mid-air), time until the nearest primed TNT explodes.") { example ->
+        textDim(if (example) "§cTNT §f2.3s" else tntText() ?: return@HUD 0 to 0, 0, 0)
+    }
     private val loggingSection by SectionSetting("Logging")
     private val record by BooleanSetting("Record", true, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) to config/feet/kuudra-p5-log.jsonl.")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
@@ -83,12 +92,11 @@ object KuudraP5Timer : Module(
     private const val DROP_MIN_DIST = 10.0
     private const val DROP_MEMORY_TICKS = 60 // a drop this long before the bar anchor still counts
     private const val KUUDRA_RISE_Y = 100.0
-    // Peek: in P5 Kuudra keeps his Y and pops out of one of 4 holes around the lair center (research log, 63 runs):
-    // E (-75, 12, -104), N (-98, 13, -136), W (-132, 9, -105), S (-105, 11, -76.5), ~28-31 blocks from center,
-    // then slides straight back out. Hide distance unknown (logged only within 32 blocks); 33 is a first guess.
-    private const val LAIR_CENTER_X = -103.5
-    private const val LAIR_CENTER_Z = -106.25
-    private const val PEEK_RADIUS = 33.0
+    // Lair TNT spawn → removal, research log (990 TNT): mostly 91 ticks (90-93). Shorter ones left render range early.
+    private const val TNT_FUSE_TICKS = 91
+    // Ground under lair TNT turns green → yellow → orange → red, then explodes (user report; block type unconfirmed).
+    private val TNT_WARNING_BLOCKS = listOf(DyeColor.LIME, DyeColor.GREEN, DyeColor.YELLOW, DyeColor.ORANGE, DyeColor.RED)
+        .flatMap { listOf(Blocks.CONCRETE.pick(it), Blocks.WOOL.pick(it), Blocks.DYED_TERRACOTTA.pick(it)) }.toSet()
 
     private val logFile = File(FeetMod.configFile, "kuudra-p5-log.jsonl")
 
@@ -240,7 +248,6 @@ object KuudraP5Timer : Module(
             if (!peekTracer || !inLair) return@on
             if (kuudra?.isRemoved != false) kuudra = findKuudra()
             val k = kuudra ?: return@on
-            if (Math.hypot(k.x - LAIR_CENTER_X, k.z - LAIR_CENTER_Z) > PEEK_RADIUS) return@on
             drawTracer(k.boundingBox.center, tracerColor, depth = true, thickness = tracerThickness.toFloat())
         }
 
@@ -300,6 +307,23 @@ object KuudraP5Timer : Module(
         r.targetTick = target
         r.zeroMs = null
         event(r, "retarget", tick, ms) { addProperty("from", old.name); addProperty("to", source.name); addProperty("targetTicks", target - r.anchorTick) }
+    }
+
+    /**
+     * Fuse of the primed TNT nearest (horizontally) to you, shown only while the first solid block straight below you
+     * is a colored warning block. Null otherwise.
+     */
+    private fun tntText(): String? {
+        if (!inLair) return null
+        val level = mc.level ?: return null
+        val player = mc.player ?: return null
+        val pos = BlockPos.MutableBlockPos(player.blockX, player.blockY, player.blockZ)
+        while (pos.y > level.minY && level.getBlockState(pos).isAir) pos.move(0, -1, 0)
+        if (level.getBlockState(pos).block !in TNT_WARNING_BLOCKS) return null
+        val tnt = level.entitiesForRendering().filterIsInstance<PrimedTnt>()
+            .minByOrNull { Math.hypot(it.x - player.x, it.z - player.z) } ?: return null
+        val sec = (TNT_FUSE_TICKS - tnt.tickCount).coerceAtLeast(0) / 20.0
+        return "§cTNT §f${String.format(Locale.US, "%.1f", sec)}s"
     }
 
     private fun findKuudra(): MagmaCube? = mc.level?.entitiesForRendering()?.firstOrNull {

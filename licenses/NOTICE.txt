@@ -27,7 +27,7 @@ Navigation graph data is not bundled: it is downloaded at runtime from SkyHanni-
 (https://github.com/hannibal002/SkyHanni-REPO, MIT License, Copyright (c) 2022 hannibal2)
 and cached in config/feet/graphs.
 
-Font: src/main/resources/assets/feet/font/noto_sans_bold.ttf is Noto Sans (Bold) by The Noto Project Authors
+Font: src/main/resources/assets/feet/font/noto_sans.ttf is Noto Sans (Regular) by The Noto Project Authors
 (https://github.com/notofonts/latin-greek-cyrillic), licensed under the SIL Open Font License 1.1
 (see NotoSans-OFL-1.1.txt).
 

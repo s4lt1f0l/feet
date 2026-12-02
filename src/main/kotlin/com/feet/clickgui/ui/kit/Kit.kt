@@ -92,7 +92,7 @@ fun KitValueField(text: () -> String, onCommit: (String) -> Unit, maxLength: Int
                 if (it) draft = shown else if (draft.isNotEmpty() && draft != shown) onCommit(draft)
                 focused = it
             },
-        ).width { (textWidth(if (focused) draft else shown) + Tokens.S3 * 2).coerceAtLeast(VALUE_MIN_WIDTH) }
+        ).width { (mc.font.width(if (focused) draft else shown) + Tokens.S3 * 2).coerceAtLeast(VALUE_MIN_WIDTH) } // EditBox draws in Minecraft's font
             .height(Tokens.CONTROL_HEIGHT)
     }
         .hoverable(interaction)

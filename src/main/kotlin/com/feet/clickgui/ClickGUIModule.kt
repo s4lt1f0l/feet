@@ -14,9 +14,10 @@ object ClickGUIModule : Module(
     key = InputConstants.KEY_RSHIFT,
     category = Category.RENDER
 ) {
-    val clickGuiScale by NumberSetting("Click GUI Size", 2f, 1.0..4.0, 0.25, desc = "GUI scale the Click GUI is drawn at, whatever the video setting says.")
+    val clickGuiScale: Float by NumberSetting("Click GUI Size", 2f, 1.0..4.0, 1, desc = "GUI scale the Click GUI is drawn at, whatever the video setting says. Capped to the biggest size that fits your screen; the size actually used then shows in brackets, e.g. 4 (3).",
+        note = { ClickGUI.maxFittingSize().takeIf { it < clickGuiScale.toInt() }?.toString() })
     val fullscreen by BooleanSetting("Fullscreen", true, desc = "Click GUI window fills the screen. Off = fixed size window in the middle.")
-    val font by SelectorSetting("Font", com.feet.utils.ui.FontChoice.NOTO_SANS, desc = "Font of the Click GUI and HUD editor. Noto Sans Bold is cleaner; Minecraft is the pixel font. Reopen the GUI after changing.")
+    val font by SelectorSetting("Font", com.feet.utils.ui.FontChoice.NOTO_SANS, desc = "Font of the Click GUI and HUD editor. Noto Sans is cleaner; Minecraft is the pixel font. Reopen the GUI after changing.")
     val toggleNotification by SelectorSetting("Toggle Notifications", ToggleNotification.TOAST, desc = "How to tell you when a module is toggled with its keybind.")
 
     enum class ToggleNotification { TOAST, CHAT, OFF }

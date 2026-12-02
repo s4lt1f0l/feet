@@ -20,7 +20,9 @@ import com.feet.utils.ui.compose.FocusRequester
 import com.feet.utils.ui.compose.UiHost
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import kotlin.math.roundToInt
 
 object ClickGUI : FeetScreen(Component.literal("Click GUI")) {
 
@@ -53,6 +55,35 @@ object ClickGUI : FeetScreen(Component.literal("Click GUI")) {
 
     private var scale: Float = 1f
     override val guiScale: Float get() = scale
+
+    /** Screen pixels per Click GUI pixel: Click GUI Size, shrunk until the window (plus margin) fits the screen. */
+    var pixelSize = 1
+        private set
+
+    /** Biggest Click GUI Size whose window (plus margin) fits the screen. */
+    fun maxFittingSize(): Int =
+        minOf(mc.window.width / (WINDOW_WIDTH + Tokens.S4 * 2), mc.window.height / (WINDOW_HEIGHT + Tokens.S4 * 2)).coerceAtLeast(1)
+
+    private fun fittingSize(): Int = ClickGUIModule.clickGuiScale.roundToInt().coerceIn(1, maxFittingSize())
+
+    /** Left mouse button held, from this screen's own click/release events. */
+    private var leftHeld = false
+
+    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) leftHeld = true
+        return super.mouseClicked(event, doubleClick)
+    }
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) leftHeld = false
+        return super.mouseReleased(event)
+    }
+
+    private fun applySize() {
+        pixelSize = fittingSize()
+        scale = pixelSize.toFloat() / mc.window.guiScale
+        screenSize = virtualWidth to virtualHeight
+    }
 
     private var openedAt = 0L
 
@@ -104,6 +135,9 @@ object ClickGUI : FeetScreen(Component.literal("Click GUI")) {
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        // Size changed (slider, typed value, arrow keys): apply once the mouse is released, not mid-drag.
+        // Own flag: MouseHandler.isLeftPressed is not updated while a screen consumes clicks, so it can stay stale.
+        if (pixelSize != fittingSize() && !leftHeld) applySize()
         val open = Easing.EASE_OUT.at(((System.nanoTime() - openedAt) / (Tokens.NORMAL * 1_000_000f)).coerceIn(0f, 1f))
         graphics.fill(0, 0, mc.window.guiScaledWidth, mc.window.guiScaledHeight, Tokens.alpha(Tokens.SCRIM, open))
 
@@ -126,8 +160,8 @@ object ClickGUI : FeetScreen(Component.literal("Click GUI")) {
 
     override fun init() {
         super.init()
-        scale = ClickGUIModule.clickGuiScale / mc.window.guiScale
-        screenSize = virtualWidth to virtualHeight
+        leftHeld = false
+        applySize()
         openedAt = System.nanoTime()
         currentArea = LocationUtils.peekArea()
         if (selectedCategory == null && selectedModule == null && !restoreWindowState()) visibleCategories().firstOrNull()?.let(::selectCategory)

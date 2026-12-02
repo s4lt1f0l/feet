@@ -8,6 +8,7 @@ import com.feet.clickgui.settings.impl.ColorSetting
 import com.feet.clickgui.settings.impl.NumberSetting
 import com.feet.clickgui.settings.impl.SectionSetting
 import com.feet.clickgui.settings.impl.SelectorSetting
+import com.feet.utils.render.GifTexture
 import com.feet.utils.render.ScreenAlert
 import com.feet.FeetMod.mc
 import com.feet.clickgui.settings.impl.drawAtHud
@@ -62,9 +63,9 @@ object CroesusProfit : Module(
     private val alertSection by SectionSetting("Big Profit Alert")
     private val alertEnabled by BooleanSetting("Big Profit Alert", true, desc = "Huge flashing title in the middle of the screen when an unopened chest is worth more than the threshold.")
     private val alertThreshold by NumberSetting("Alert Threshold", 20.0, 1.0..500.0, 1.0, desc = "Minimum profit (millions of coins) of one chest to trigger the alert.", unit = "M")
-    private val alertStyle by SelectorSetting("Alert Style", ScreenAlert.Style.FLASHY_AD, desc = "Flashy Ad: rainbow chest + profit. Big Profit: flashing 'BIG PROFIT!!!' with the chest below.")
+    private val alertStyle by SelectorSetting("Alert Style", ScreenAlert.Style.FLASHY_AD, desc = "Flashy Ad: rainbow chest + profit (put a GIF at config/feet/profit.gif to show it on both sides). Big Profit: flashing 'BIG PROFIT!!!' with the chest below.")
     private val alertSound by BooleanSetting("Alert Sound", true, desc = "Three level-up dings with the alert.")
-    private val alert = ScreenAlert()
+    private val alert = ScreenAlert().apply { sideGif = GifTexture(File(FeetMod.configFile, "profit.gif"), "profit") }
     private val testAlert by ActionSetting("Test Alert", desc = "Shows the alert once with example values.") {
         alert.show(alertStyle, exampleTitle(), EXAMPLE_SUBTITLE, sound = alertSound)
     }

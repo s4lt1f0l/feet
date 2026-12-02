@@ -37,12 +37,12 @@ Toolchain targets Java 25 (Kotlin `jvmTarget = JVM_25`, mixin `compatibilityLeve
 
 Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see `IrisCompatability`).
 ### MUST DO:
-- BEFORE EACH PROMPT, READ RECAP, AFTER EACH PROMPT, RECAP YOUR FINDINGS OR ACTIONS, RECORD THEM INTO RECAP.md
+- BEFORE EACH PROMPT, READ RECAP, AFTER EACH PROMPT, RECAP YOUR FINDINGS AND ACTIONS , RECORD THEM INTO RECAP.md
 - REMOVE the old builds in libs folder, keep latest build when remove
 - AFTER EACH SUCCESSFUL BUILD, INSTALL IT: delete old `Feet-*.jar` from Prism instance mods folder
 - `%APPDATA%\PrismLauncher\instances\dungeon 26.3\minecraft\mods\` and copy the new `build/libs/Feet-<version>.jar` there (not the -sources jar). Do it automatically, no need to ask.**
 - YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS
-- AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE.
+- AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE, ONLY KEEP THE FINDINGS.
 
 ## Hypixel Rules (Allowed Modifications)
 

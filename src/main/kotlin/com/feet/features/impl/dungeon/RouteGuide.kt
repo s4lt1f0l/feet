@@ -89,13 +89,13 @@ object RouteGuide : Module(
 
     private val hudSection by SectionSetting("HUD")
     private val showHud by BooleanSetting("Step HUD", true, desc = "Shows the current step, e.g. 'Step 3/7 · Etherwarp · bat · 12m'. Move it with /feet edithud.")
-    private val showStatus by BooleanSetting("Show Status", true, desc = "When there's no route, the HUD says why (not in a dungeon, room not detected, no waypoints...).").withDependency { showHud }
+    private val showStatus by BooleanSetting("Show Status", true, desc = "When there's no route, the HUD says why (boss room, room not detected, no waypoints...). Only shown in dungeons.").withDependency { showHud }
 
     // Not toggleable: Feet's toggleable HUDs start disabled. Visibility is controlled by "Step HUD" instead.
     private val hud by HUD("Route Step", "Current route step. Move it with /feet edithud.", toggleable = false) { example ->
         val text = when {
             example -> "§bStep 3/7 §8· §fEtherwarp §8· §ebat §8· §712m"
-            !showHud -> return@HUD 0 to 0
+            !showHud || !enabled || !DungeonState.inDungeons -> return@HUD 0 to 0
             else -> hudText() ?: return@HUD 0 to 0
         }
         textDim(text, 0, 0)

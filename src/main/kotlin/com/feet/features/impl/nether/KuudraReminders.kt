@@ -45,6 +45,9 @@ object KuudraReminders : Module(
     override val areas = setOf(Island.Kuudra)
 
     private val hollowReminder by BooleanSetting("Hollow Armor", true, desc = "Reminds you to swap to 4-piece Hollow armor when the 6th supply is placed (build starts a few seconds later). Skipped if you already wear all 4 pieces.")
+    private val hollowTitleColor by ColorSetting("Hollow Title Color", Color(255, 170, 0), desc = "Color of the \"SWAP TO HOLLOW!\" text.").withDependency { hollowReminder }
+    private val hollowBorderColor by ColorSetting("Hollow Border Color", Color(255, 170, 0), desc = "Color of the reminder panel's border.").withDependency { hollowReminder }
+    private val hollowBackgroundColor by ColorSetting("Hollow Background", Color(16, 16, 16, 0.8f), allowAlpha = true, desc = "Color and opacity of the reminder panel's background.").withDependency { hollowReminder }
     private val alertSound by BooleanSetting("Alert Sound", true, desc = "Play a sound with each reminder.")
     private val secondSupplyLine by BooleanSetting("2nd Supply Line", true, desc = "Draws a line (through walls) to IQ's safespot for your 2nd supply, from a missing-pre party call (\"No Equals!\") or your own IQ Second Supply message.")
     private val lineColor by ColorSetting("Line Color", Color(255, 85, 255), desc = "Color of the 2nd supply line and box.").withDependency { secondSupplyLine }
@@ -54,7 +57,6 @@ object KuudraReminders : Module(
     private const val BUILD_START = "Great work collecting my supplies"
     /** 6th supply placed (IQ SUPPLY_PLACE_PATTERN, count fixed to 6). */
     private val SUPPLIES_DONE = Regex("""recovered.*?\(6/6\)""")
-    private const val HOLLOW_COLOR = 0xFFAA00
     private const val UNPLACED = -10000
     private val ARMOR = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 
@@ -112,7 +114,7 @@ object KuudraReminders : Module(
         toggleable = false, x = UNPLACED, y = UNPLACED, scale = 0.6f,
     ) { example ->
         centerAlertHud()
-        if (example) alert.renderPanelPreview(this, "SWAP TO HOLLOW!", "Supplies done · 2/4 not Hollow", HOLLOW_COLOR)
+        if (example) alert.renderPanelPreview(this, "SWAP TO HOLLOW!", "", hollowColors())
         else if (!alert.render(this)) return@HUD 0 to 0
         ScreenAlert.BOX_WIDTH to ScreenAlert.BOX_HEIGHT
     }
@@ -155,12 +157,12 @@ object KuudraReminders : Module(
                 } else parseMissing(body)?.let { missing = it }
                 return@on
             }
-            if (SUPPLIES_DONE.containsMatchIn(message)) { remindHollow("Supplies done"); return@on }
+            if (SUPPLIES_DONE.containsMatchIn(message)) { remindHollow(); return@on }
             if (!message.startsWith("[NPC] Elle")) return@on
             if (message.contains(SUPPLY_START)) { resetSupplies(); inSupplies = true; return@on }
             if (!message.contains(BUILD_START)) return@on
             resetSupplies() // supplies are done
-            remindHollow("Build phase started") // fallback if the 6/6 line was missed
+            remindHollow() // fallback if the 6/6 line was missed
         }
 
         on<TickEvent.End> {
@@ -195,12 +197,15 @@ object KuudraReminders : Module(
         super.onDisable()
     }
 
-    private fun remindHollow(reason: String) {
+    private fun hollowColors() = ScreenAlert.PanelColors(
+        hollowTitleColor.rgba, hollowBorderColor.rgba, hollowBackgroundColor.rgba,
+    )
+
+    private fun remindHollow() {
         if (!hollowReminder || remindedThisRun) return
         remindedThisRun = true
-        val missing = missingHollowPieces()
-        if (missing == 0) return
-        alert.showPanel("SWAP TO HOLLOW!", "$reason · $missing/4 not Hollow", HOLLOW_COLOR, 3000)
+        if (missingHollowPieces() == 0) return
+        alert.showPanel("SWAP TO HOLLOW!", "", ::hollowColors, 3000)
         if (alertSound) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_PLING.value(), 1f, 1.2f)
     }
 
