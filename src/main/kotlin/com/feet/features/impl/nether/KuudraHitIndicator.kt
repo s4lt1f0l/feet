@@ -1,6 +1,5 @@
 package com.feet.features.impl.nether
 
-import com.feet.FeetMod
 import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.events.LevelEvent
 import com.feet.events.MessageEvent
@@ -17,8 +16,6 @@ import com.feet.utils.itemId
 import com.feet.utils.render.textDim
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
@@ -28,8 +25,6 @@ import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.monster.cubemob.MagmaCube
 import net.minecraft.world.phys.Vec3
-import java.io.File
-import java.io.FileWriter
 import java.util.Locale
 
 /**
@@ -55,7 +50,6 @@ object KuudraHitIndicator : Module(
     private val endingWarning by BooleanSetting("Ending Warning", true, desc = "Big title when the freeze has 1s left or the poison 3s left, so you can recast.")
     private val alertSound by BooleanSetting("Alert Sound", true, desc = "Play a sound with each title.")
     private val onlyInKuudra by BooleanSetting("Only In Kuudra", true, desc = "Hide the HUD outside Kuudra.")
-    private val record by BooleanSetting("Record", true, desc = "Logs casts/shots and hit decisions to config/feet/kuudra-hits-log.jsonl for tuning.")
 
     private val hud by HUD("Kuudra Hits", "Ice Spray freeze and Twilight timers on Kuudra.") { example ->
         if (example) {
@@ -134,8 +128,6 @@ object KuudraHitIndicator : Module(
     private const val SPRAY_ID = "ICE_SPRAY_WAND"
     private val sprayFailRegex = Regex("mystical force|blocks in the way|on cooldown|enough mana", RegexOption.IGNORE_CASE)
 
-    private val logFile = File(FeetMod.configFile, "kuudra-hits-log.jsonl")
-
     private var kuudra: MagmaCube? = null
     private var clientTick = 0L
 
@@ -193,7 +185,6 @@ object KuudraHitIndicator : Module(
             freezeEnd = c.prevFreezeEnd
             sprayFlash = "§7 (failed)" to System.currentTimeMillis() + 1000
             if (hitAlert && c.hit) callout("SPRAY FAILED", message.trim(), FAIL_COLOR, SoundEvents.NOTE_BLOCK_BASS.value(), 0.7f)
-            log("spray_failed") { addProperty("message", message) }
             lastCast = null
         }
 
@@ -220,10 +211,6 @@ object KuudraHitIndicator : Module(
                     val k = kuudra ?: continue
                     val dist = distToBox(k, t.pos)
                     val hit = dist <= ARROW_MARGIN
-                    log("arrow_end") {
-                        addProperty("poison", t.shot.poison); addProperty("hit", hit)
-                        addProperty("distToKuudra", r(dist)); addProperty("flightTicks", clientTick - t.shot.tick)
-                    }
                     if (!hit) continue
                     if (t.shot.poison) {
                         twilightEnd = t.shot.ms + comp() + TWILIGHT_MS
@@ -255,13 +242,6 @@ object KuudraHitIndicator : Module(
                 if (hitAlert) callout("FROZEN!", "Ice Spray · 5s", FREEZE_COLOR, SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4f)
             }
             sprayFlash = (if (hit) "§a ✔" else "§c ✘") to now + 1000
-            log("spray_cast") {
-                addProperty("hit", hit)
-                addProperty("yaw", player.yRot); addProperty("pitch", player.xRot)
-                add("eye", vec(player.eyePosition))
-                k?.let { addProperty("distToKuudra", r(distToBox(it, player.eyePosition))); addProperty("angleToKuudraCenter", r(angleTo(player.eyePosition, player.lookAngle, it.boundingBox.center))) }
-                add("feet", vec(player.position()))
-            }
             return
         }
 
@@ -269,7 +249,6 @@ object KuudraHitIndicator : Module(
             if (hand == null && lastShot?.let { clientTick - it.tick <= 1 } == true) return // use+punch same shot
             val poison = player.inventory.let { inv -> (0 until inv.containerSize).any { inv.getItem(it).itemId == POISON_ID } }
             lastShot = Shot(clientTick, now, poison)
-            log("bow_shot") { addProperty("item", id); addProperty("poison", poison); addProperty("click", if (hand == null) "left" else "right") }
         }
     }
 
@@ -297,22 +276,4 @@ object KuudraHitIndicator : Module(
     private fun flash(f: Pair<String, Long>?, now: Long) = if (f != null && f.second > now) f.first else ""
 
     private fun distToBox(k: MagmaCube, p: Vec3): Double = Math.sqrt(k.boundingBox.distanceToSqr(p))
-
-    private fun angleTo(eye: Vec3, look: Vec3, target: Vec3): Double {
-        val d = target.subtract(eye).normalize()
-        return Math.toDegrees(Math.acos(d.dot(look.normalize()).coerceIn(-1.0, 1.0)))
-    }
-
-    private inline fun log(type: String, build: JsonObject.() -> Unit) {
-        if (!record) return
-        val obj = JsonObject().apply {
-            addProperty("type", type); addProperty("t", System.currentTimeMillis()); addProperty("tick", clientTick)
-            addProperty("ping", ServerUtils.averagePing)
-            build()
-        }
-        runCatching { FileWriter(logFile, Charsets.UTF_8, true).use { it.write(obj.toString() + "\n") } }
-    }
-
-    private fun vec(v: Vec3) = JsonArray().apply { add(r(v.x)); add(r(v.y)); add(r(v.z)) }
-    private fun r(d: Double) = Math.round(d * 1000) / 1000.0
 }

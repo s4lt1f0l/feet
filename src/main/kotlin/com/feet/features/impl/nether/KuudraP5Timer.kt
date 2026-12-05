@@ -17,6 +17,7 @@ import com.feet.utils.ServerUtils
 import com.feet.utils.render.drawTracer
 import com.feet.utils.render.textDim
 import com.feet.utils.modMessage
+import com.feet.utils.playSoundAtPlayer
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.dungeon.DungeonTracking
@@ -24,14 +25,11 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
-import net.minecraft.world.entity.EntityTypes
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.level.block.state.BlockState
-import java.util.concurrent.ConcurrentLinkedQueue
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
@@ -39,7 +37,6 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.BossEvent
 import net.minecraft.world.entity.Relative
 import net.minecraft.world.entity.ai.attributes.Attributes
-import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.entity.monster.cubemob.MagmaCube
@@ -61,7 +58,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Counted in server ticks (Hypixel's per-tick ping packets), so TPS lag stretches it correctly. Both the drop and the
  * lair teleport reach you equally late, so no ping offset is needed for the moment you see the teleport.
- * Every transition is recorded to config/feet/kuudra-p5-log.jsonl.
+ * With Record on, every transition is logged to config/feet/kuudra-p5-log.jsonl.
  */
 object KuudraP5Timer : Module(
     name = "Kuudra P5 Timer",
@@ -76,18 +73,18 @@ object KuudraP5Timer : Module(
     private const val BAR_TICKS = 110L
 
     private val displaySection by SectionSetting("Display")
-    private val endOnDetect by BooleanSetting("End On Detect", true, desc = "Switch to \"P5!\" as soon as the lair teleport happens, even if the countdown isn't done.")
     private val showTitle by BooleanSetting("Show Title", true, desc = "Shows the countdown as a big centered title.")
     private val peekSection by SectionSetting("Peek Tracer")
     private val peekTracer by BooleanSetting("Peek Tracer", true, desc = "In P5 (lair), draws a line to Kuudra the whole time. Hidden behind blocks.")
     private val tracerColor by ColorSetting("Tracer Color", Color(255, 170, 0), desc = "Color of the peek tracer.").withDependency { peekTracer }
     private val tracerThickness by NumberSetting("Tracer Thickness", 3.0, 1.0..10.0, 0.5, desc = "Width of the peek tracer.").withDependency { peekTracer }
-    private val tntSection by SectionSetting("TNT Timer")
-    private val tntHud by HUD("P5 TNT Timer", "In P5 (lair), while a colored TNT warning block is below you (even mid-air), time until the nearest primed TNT explodes.") { example ->
-        textDim(if (example) "§cTNT §f2.3s" else tntText() ?: return@HUD 0 to 0, 0, 0)
+    private val dangerSection by SectionSetting("Danger")
+    private val dangerHud by HUD("P5 Danger", "In P5 (lair), while the ground below you (even mid-air) is a colored warning block, time until it resets.") { example ->
+        textDim(if (example) "§cDANGER §f1.2s" else dangerText() ?: return@HUD 0 to 0, 0, 0)
     }
+    private val dangerSound by BooleanSetting("Danger Sound", true, desc = "Plays a sound when the ground below you becomes a warning block (you step onto one, or one appears under you).")
     private val loggingSection by SectionSetting("Logging")
-    private val record by BooleanSetting("Record", true, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) and, in the lair, block changes + TNT spawns to config/feet/kuudra-p5-log.jsonl.")
+    private val record by BooleanSetting("Record", false, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) to config/feet/kuudra-p5-log.jsonl.")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
 
     private const val THRESHOLD = 0.2501f
@@ -99,11 +96,14 @@ object KuudraP5Timer : Module(
     private const val DROP_MIN_DIST = 10.0
     private const val DROP_MEMORY_TICKS = 60 // a drop this long before the bar anchor still counts
     private const val KUUDRA_RISE_Y = 100.0
-    // Lair TNT spawn → removal, research log (990 TNT): mostly 91 ticks (90-93). Shorter ones left render range early.
-    private const val TNT_FUSE_TICKS = 91
-    // Ground under lair TNT turns green → yellow → orange → red, then explodes (user report; block type unconfirmed).
-    private val TNT_WARNING_BLOCKS = listOf(DyeColor.LIME, DyeColor.GREEN, DyeColor.YELLOW, DyeColor.ORANGE, DyeColor.RED)
-        .flatMap { listOf(Blocks.CONCRETE.pick(it), Blocks.WOOL.pick(it), Blocks.DYED_TERRACOTTA.pick(it)) }.toSet()
+    // Lair warning ground, from kuudra-p5-log.jsonl (33 lair runs): terracotta green → lime → yellow → orange → red,
+    // ~16 server ticks per color, red resets to the floor block after ~15 ⇒ a block is dangerous for ~79 ticks.
+    // Overlapping zones restart a block at green or set it straight to a later color, so time from the current color.
+    private val DANGER_PHASES = listOf(DyeColor.GREEN, DyeColor.LIME, DyeColor.YELLOW, DyeColor.ORANGE, DyeColor.RED)
+        .map { Blocks.DYED_TERRACOTTA.pick(it) }
+    private const val PHASE_TICKS = 16
+    private const val DANGER_TICKS = 79
+    private const val LAIR_MAX_Y = 30 // updates above this are the arena overhead, not the lair floor
 
     private val logFile = File(FeetMod.configFile, "kuudra-p5-log.jsonl")
 
@@ -140,6 +140,9 @@ object KuudraP5Timer : Module(
     private var kuudra: MagmaCube? = null
     /** Set by the lair teleport, cleared on world change. */
     @Volatile private var inLair = false
+    /** Lair warning blocks: packed BlockPos → (phase index, server tick the block got that color). Netty thread writes. */
+    private val dangerBlocks = ConcurrentHashMap<Long, Pair<Int, Long>>()
+    private var wasInDanger = false
 
     init {
         on<TickEvent.Server> {
@@ -149,21 +152,18 @@ object KuudraP5Timer : Module(
 
         on<LevelEvent.Load> {
             barNames.clear(); barProgress.clear(); kuudra = null; lastDropTick = null; inLair = false
+            dangerBlocks.clear(); wasInDanger = false
             run?.let { finish(it, "world change") }
-            flushLairLog()
         }
 
-        // Lair research (TNT warning blocks): every block change and TNT spawn while in the lair.
-        onReceive<ClientboundBlockUpdatePacket> { logLairBlock(pos, blockState) }
-        onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> logLairBlock(pos, state) } }
-        onReceive<ClientboundAddEntityPacket> {
-            if (!record || !inLair || type != EntityTypes.TNT) return@onReceive
-            lairLog.add(JsonObject().apply {
-                addProperty("type", "lair_tnt"); addProperty("t", System.currentTimeMillis()); addProperty("tick", serverTicks)
-                add("pos", vec(Vec3(x, y, z)))
-            }.toString())
+        // Lair warning ground: remember when each block got its current color.
+        onReceive<ClientboundBlockUpdatePacket> { trackDanger(pos, blockState) }
+        onReceive<ClientboundSectionBlocksUpdatePacket> { runUpdates { pos, state -> trackDanger(pos, state) } }
+        on<TickEvent.End> {
+            val inDanger = dangerTicksLeft() != null
+            if (inDanger && !wasInDanger && dangerSound) playSoundAtPlayer(SoundEvents.NOTE_BLOCK_BASS.value(), 1f, 0.6f)
+            wasInDanger = inDanger
         }
-        on<TickEvent.End> { if (lairLog.size >= 500) flushLairLog() }
 
         onReceive<ClientboundBossEventPacket> {
             dispatch(object : ClientboundBossEventPacket.Handler {
@@ -274,7 +274,8 @@ object KuudraP5Timer : Module(
         on<RenderExtractEvent> {
             if (!showTitle) return@on
             val r = run ?: return@on
-            val rem = if (endOnDetect && r.lairMs != null) minOf(remainingMs(r), 0) else remainingMs(r)
+            // lair teleport detected = P5 now, even if the countdown isn't done
+            val rem = if (r.lairMs != null) minOf(remainingMs(r), 0) else remainingMs(r)
             val sinceAnchor = System.currentTimeMillis() - r.anchorMs
             if (rem <= 0 && sinceAnchor - minOf(r.zeroMs ?: Long.MAX_VALUE, r.lairMs ?: Long.MAX_VALUE) > 1000) return@on
             val title = if (rem <= 0) "§a§lP5!" else {
@@ -329,21 +330,35 @@ object KuudraP5Timer : Module(
         event(r, "retarget", tick, ms) { addProperty("from", old.name); addProperty("to", source.name); addProperty("targetTicks", target - r.anchorTick) }
     }
 
+    /** Netty thread. */
+    private fun trackDanger(pos: BlockPos, state: BlockState) {
+        if (!inLair || pos.y >= LAIR_MAX_Y) return
+        val phase = DANGER_PHASES.indexOf(state.block)
+        if (phase < 0) dangerBlocks.remove(pos.asLong())
+        else if (dangerBlocks[pos.asLong()]?.first != phase) dangerBlocks[pos.asLong()] = phase to serverTicks
+    }
+
     /**
-     * Fuse of the primed TNT nearest (horizontally) to you, shown only while the first solid block straight below you
-     * is a colored warning block. Null otherwise.
+     * Server ticks (fractional, interpolated between tick packets) until the first non-air block straight below you
+     * stops being a warning block. Null when it isn't one or you're not in the lair.
      */
-    private fun tntText(): String? {
+    private fun dangerTicksLeft(): Double? {
         if (!inLair) return null
         val level = mc.level ?: return null
         val player = mc.player ?: return null
         val pos = BlockPos.MutableBlockPos(player.blockX, player.blockY, player.blockZ)
         while (pos.y > level.minY && level.getBlockState(pos).isAir) pos.move(0, -1, 0)
-        if (level.getBlockState(pos).block !in TNT_WARNING_BLOCKS) return null
-        val tnt = level.entitiesForRendering().filterIsInstance<PrimedTnt>()
-            .minByOrNull { Math.hypot(it.x - player.x, it.z - player.z) } ?: return null
-        val sec = (TNT_FUSE_TICKS - tnt.tickCount).coerceAtLeast(0) / 20.0
-        return "§cTNT §f${String.format(Locale.US, "%.1f", sec)}s"
+        val phase = DANGER_PHASES.indexOf(level.getBlockState(pos).block)
+        if (phase < 0) return null
+        // Colored before we saw it (e.g. already there when you landed): assume its color just started.
+        val since = dangerBlocks[pos.asLong()]?.takeIf { it.first == phase }?.second ?: serverTicks
+        val elapsed = serverTicks - since + (System.currentTimeMillis() - lastServerTickMs).coerceIn(0, 50) / 50.0
+        return (DANGER_TICKS - phase * PHASE_TICKS - elapsed).coerceAtLeast(0.0)
+    }
+
+    private fun dangerText(): String? {
+        val ticks = dangerTicksLeft() ?: return null
+        return "§cDANGER §f${String.format(Locale.US, "%.1f", ticks / 20.0)}s"
     }
 
     private fun findKuudra(): MagmaCube? = mc.level?.entitiesForRendering()?.firstOrNull {
@@ -437,29 +452,6 @@ object KuudraP5Timer : Module(
             addProperty("ms", ms - r.anchorMs)
             build()
         })
-    }
-
-    /** Lair research lines (written on the netty thread), appended to [logFile] by [flushLairLog]. */
-    private val lairLog = ConcurrentLinkedQueue<String>()
-
-    private fun logLairBlock(pos: BlockPos, state: BlockState) {
-        if (!record || !inLair) return
-        lairLog.add(JsonObject().apply {
-            addProperty("type", "lair_block"); addProperty("t", System.currentTimeMillis()); addProperty("tick", serverTicks)
-            add("pos", JsonArray().apply { add(pos.x); add(pos.y); add(pos.z) })
-            addProperty("block", BuiltInRegistries.BLOCK.getKey(state.block).toString())
-        }.toString())
-    }
-
-    private fun flushLairLog() {
-        if (lairLog.isEmpty()) return
-        try {
-            FileWriter(logFile, Charsets.UTF_8, true).buffered().use { w ->
-                while (true) { w.write(lairLog.poll() ?: break); w.newLine() }
-            }
-        } catch (e: Exception) {
-            FeetMod.logger.warn("Couldn't write lair log", e)
-        }
     }
 
     private fun vec(v: Vec3) = JsonArray().apply { add(round(v.x)); add(round(v.y)); add(round(v.z)) }

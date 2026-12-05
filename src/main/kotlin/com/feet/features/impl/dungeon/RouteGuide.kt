@@ -141,8 +141,6 @@ object RouteGuide : Module(
     private val clip = Vector4f()
     private val pathPoints = ArrayList<Vec3>(8)
 
-    private var avgFrameNanos = 0.0
-
     private const val ITEM_RADIUS_SQ = 3.0
     private const val BAT_RADIUS_SQ = 5.0
     private const val LAND_RADIUS = 2.0
@@ -184,11 +182,7 @@ object RouteGuide : Module(
             window().firstOrNull { it.type != StepType.SECRET && it.top.distanceTo(position) <= LAND_RADIUS }?.let(::complete)
         }
 
-        on<RenderExtractEvent> {
-            val start = System.nanoTime()
-            renderWorld()
-            avgFrameNanos += (System.nanoTime() - start - avgFrameNanos) * 0.05
-        }
+        on<RenderExtractEvent> { renderWorld() }
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, Identifier.fromNamespaceAndPath("feet", "route_guide_arrow")) { graphics, _ ->
             if (enabled && showArrow) drawArrow(graphics)
@@ -492,13 +486,5 @@ object RouteGuide : Module(
             val a = angle + side * wing
             graphics.drawLine(tipX, tipY, tipX + cos(a) * ARROW_SIZE * 1.6f, tipY + sin(a) * ARROW_SIZE * 1.6f, arrowColor, 2f)
         }
-    }
-
-    fun debugLines(): List<String> {
-        val step = currentStep()
-        val start = routeRoom?.name?.let(startByRoom::get)
-        return listOf(
-            "§78. Route: §f${steps.size} §7steps in §f${routeRoom?.name ?: "-"} §7(start: §f${if (start != null && steps.firstOrNull()?.pos == start) "red" else "first number/file"}§7), done §f${steps.count { it.id in done }}§7, current: §f${step?.let { "${it.number} ${it.type.label}${it.hint?.let { h -> " '$h'" }.orEmpty()} ${it.pos.toShortString()}" } ?: "-"} §7(${"%.1f".format(avgFrameNanos / 1000)}µs/frame)"
-        )
     }
 }

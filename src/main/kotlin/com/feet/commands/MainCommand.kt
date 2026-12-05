@@ -9,8 +9,6 @@ import com.feet.clickgui.HudManager
 import com.feet.features.ModuleManager
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
-import com.feet.features.impl.dungeon.EtherwarpAim
-import com.feet.features.impl.dungeon.RouteGuide
 import com.feet.features.impl.render.CpsCounter
 
 val mainCommand = Commodore("feet") {
@@ -24,10 +22,6 @@ val mainCommand = Commodore("feet") {
 
     literal("reloadwaypoints").runs {
         OdinWaypointReader.reload(announce = true)
-    }
-
-    literal("ewdebug").runs {
-        (EtherwarpAim.debugLines() + RouteGuide.debugLines()).forEach { modMessage(it) }
     }
 
     literal("toggle") {

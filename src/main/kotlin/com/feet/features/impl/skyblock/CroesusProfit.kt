@@ -2,6 +2,7 @@ package com.feet.features.impl.skyblock
 
 import kotlin.math.roundToLong
 import com.feet.FeetMod
+import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.feet.clickgui.settings.impl.ActionSetting
 import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.clickgui.settings.impl.ColorSetting
@@ -63,11 +64,14 @@ object CroesusProfit : Module(
     private val alertSection by SectionSetting("Big Profit Alert")
     private val alertEnabled by BooleanSetting("Big Profit Alert", true, desc = "Huge flashing title in the middle of the screen when an unopened chest is worth more than the threshold.")
     private val alertThreshold by NumberSetting("Alert Threshold", 20.0, 1.0..500.0, 1.0, desc = "Minimum profit (millions of coins) of one chest to trigger the alert.", unit = "M")
-    private val alertStyle by SelectorSetting("Alert Style", ScreenAlert.Style.FLASHY_AD, desc = "Flashy Ad: rainbow chest + profit (put a GIF at config/feet/profit.gif to show it on both sides). Big Profit: flashing 'BIG PROFIT!!!' with the chest below.")
-    private val alertSound by BooleanSetting("Alert Sound", true, desc = "Three level-up dings with the alert.")
+    private val alertStyle by SelectorSetting("Alert Style", ScreenAlert.Style.FLASHY_AD, desc = "Flashy Ad: rainbow item + profit (put a GIF at config/feet/profit.gif to show it on both sides). Big Profit: flashing 'BIG PROFIT!!!' with the item below. Money Rain: falling coins, profit counts up. Glitch: red/cyan glitching text. Neon Sign: flickering neon. Random: a different one each time.")
+    private val alertSound by BooleanSetting("Alert Sound", true, desc = "Plays a sound with the alert.")
+    private val alertSoundType by SelectorSetting("Alert Sound Type", ScreenAlert.AlertSound.LEVEL_UP, desc = "Level Up / Pling / Bell: three rising notes. Challenge, Totem, Explosion: played once.").withDependency { alertSound }
+    private var lastStyle: ScreenAlert.Style? = null
     private val alert = ScreenAlert().apply { sideGif = GifTexture(File(FeetMod.configFile, "profit.gif"), "profit") }
     private val testAlert by ActionSetting("Test Alert", desc = "Shows the alert once with example values.") {
-        alert.show(alertStyle, exampleTitle(), EXAMPLE_SUBTITLE, sound = alertSound)
+        val style = alertStyle.pick(lastStyle).also { lastStyle = it }
+        alert.show(style, exampleTitle(style), EXAMPLE_SUBTITLE, sound = alertSoundOrNull())
     }
 
     /** The alert as a HUD: move/scale it in the HUD editor. Starts centered on screen. */
@@ -77,7 +81,7 @@ object CroesusProfit : Module(
     ) { example ->
         centerIfUnplaced()
         when {
-            example -> alert.renderPreview(this, alertStyle, exampleTitle(), EXAMPLE_SUBTITLE)
+            example -> alertStyle.preview().let { alert.renderPreview(this, it, exampleTitle(it), EXAMPLE_SUBTITLE) }
             mc.gui.screen() is AbstractContainerScreen<*> -> Unit // drawn above the GUI by the DrawTooltip handler
             !alert.render(this) -> return@HUD 0 to 0
         }
@@ -107,7 +111,16 @@ object CroesusProfit : Module(
         "  §fWood §a+120K",
     )
 
-    private fun exampleTitle() = if (alertStyle == ScreenAlert.Style.FLASHY_AD) "BEDROCK +32.5M!!!" else "Bedrock +32.5M"
+    private fun exampleTitle(style: ScreenAlert.Style) = alertTitle(style, "Necron's Handle", "32.5M")
+
+    /** Title text per style: Flashy Ad shouts, Neon Sign is all caps, the rest as is. */
+    private fun alertTitle(style: ScreenAlert.Style, name: String, profit: String) = when (style) {
+        ScreenAlert.Style.FLASHY_AD -> "${name.uppercase()} +$profit!!!"
+        ScreenAlert.Style.NEON -> "${name.uppercase()} +$profit"
+        else -> "$name +$profit"
+    }
+
+    private fun alertSoundOrNull() = if (alertSound) alertSoundType else null
 
     private fun centerIfUnplaced() {
         if (alertHud.x > UNPLACED / 2) return
@@ -274,11 +287,11 @@ object CroesusProfit : Module(
             snap.chests.any { it.kuudra } -> "Kuudra"
             else -> runLabel(snap.title)
         }
-        val title = when (alertStyle) {
-            ScreenAlert.Style.FLASHY_AD -> "${chestName.uppercase()} +$profit!!!"
-            ScreenAlert.Style.BIG_PROFIT -> "$chestName +$profit"
-        }
-        alert.show(alertStyle, title, "$where · $chestName Chest", sound = alertSound)
+        // Name the chest's most valuable item (same order as the profit list); no priced item: the chest.
+        val topItem = big.items.filter { unitPrice(it) != null }
+            .maxByOrNull { unitPrice(it)!! * amountOf(it, big.kuudra) }?.name?.noControlCodes
+        val style = alertStyle.pick(lastStyle).also { lastStyle = it }
+        alert.show(style, alertTitle(style, topItem ?: chestName, profit), "$where · $chestName Chest", sound = alertSoundOrNull())
     }
 
     /** "Master Catacombs - Floor VII" -> "M7", "Catacombs - Floor III" -> "F3", Entrance -> "Entrance". */

@@ -17,13 +17,10 @@ import com.feet.features.Module
 import com.feet.utils.Color
 import com.feet.utils.Colors
 import com.feet.utils.EtherwarpSim
-import com.feet.utils.customData
 import com.feet.utils.etherwarpData
-import com.feet.utils.itemId
 import com.feet.utils.render.Corners
 import com.feet.utils.render.RoundedRectRenderer
 import com.feet.utils.render.drawWireFrameBox
-import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.dungeon.DungeonRoom
 import com.feet.utils.skyblock.dungeon.DungeonState
 import com.feet.utils.skyblock.dungeon.DungeonTracking
@@ -128,11 +125,6 @@ object EtherwarpAim : Module(
     private var lastCheckDistance = 0.0
     private var lastCheck: EtherwarpSim.Result? = null
 
-    // Timing (exponential moving averages, nanoseconds), shown in /feet ewdebug.
-    private var avgTickNanos = 0.0
-    private var avgFrameNanos = 0.0
-    private var raysLastTick = 0
-
     private const val EYE_MOVE_THRESHOLD_SQ = 0.05 * 0.05
     private const val RAY_BUDGET = 300
     private const val GRID = 5
@@ -143,7 +135,6 @@ object EtherwarpAim : Module(
     private const val CENTER_REFINE_STEPS = 6
     /** A ray through a point on the target's face reaches the target within this much past that point (block diagonal). */
     private const val RAY_OVERSHOOT = 1.8
-    private const val EMA = 0.05
 
     /** Face-local (u, v) sample offsets for each grid size, ordered by distance from the face center. */
     private val centerOrderedGrid = HashMap<Pair<Int, Double>, List<Pair<Double, Double>>>()
@@ -155,11 +146,7 @@ object EtherwarpAim : Module(
     }
 
     init {
-        on<TickEvent.End> {
-            val start = System.nanoTime()
-            update()
-            avgTickNanos += (System.nanoTime() - start - avgTickNanos) * EMA
-        }
+        on<TickEvent.End> { update() }
 
         on<BlockUpdateEvent> {
             val bounds = solveBounds ?: return@on
@@ -172,11 +159,7 @@ object EtherwarpAim : Module(
         on<RoomEnterEvent> { dirty = true }
         on<LevelEvent.Load> { reset() }
 
-        on<RenderExtractEvent> {
-            val start = System.nanoTime()
-            render()
-            avgFrameNanos += (System.nanoTime() - start - avgFrameNanos) * EMA
-        }
+        on<RenderExtractEvent> { render() }
 
         // Before the crosshair, so the crosshair stays visible over the dot when aligned.
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, Identifier.fromNamespaceAndPath("feet", "etherwarp_aim_dot")) { graphics, _ ->
@@ -228,7 +211,6 @@ object EtherwarpAim : Module(
     }
 
     private fun update() {
-        raysLastTick = 0
         val player = mc.player ?: return reset()
         refreshHeldItem(player)
         val distance = heldDistance
@@ -272,7 +254,6 @@ object EtherwarpAim : Module(
             target.faces = solveFaces(target, activeEye, distance, GRID_FINE, FINE_EDGE_INSET)
             target.refined = true
         }
-        raysLastTick = RAY_BUDGET - raysLeft
     }
 
     /** RouteGuide's state version while "Route Step Only" applies, else -1. */
@@ -400,35 +381,6 @@ object EtherwarpAim : Module(
             Direction.Axis.X -> Vec3(pos.x + plane, pos.y + u, pos.z + v)
             Direction.Axis.Y -> Vec3(pos.x + u, pos.y + plane, pos.z + v)
             Direction.Axis.Z -> Vec3(pos.x + u, pos.y + v, pos.z + plane)
-        }
-    }
-
-    /** Snapshot of every pipeline stage, for `/feet ewdebug`. */
-    fun debugLines(): List<String> {
-        val player = mc.player
-        val data = player?.mainHandItem?.etherwarpData()
-        val room = WorldScan.currentRoom
-        val roomWaypoints = room?.name?.let { OdinWaypointReader.waypoints[it] }
-        val tileX = player?.let { (it.blockX + 201) shr 5 }
-        val tileZ = player?.let { (it.blockZ + 201) shr 5 }
-        val tileRoom = if (tileX != null && tileZ != null && tileX in 0..5 && tileZ in 0..5) WorldScan.tiles[tileX + tileZ * 6].room else null
-        val byType = roomWaypoints?.groupingBy { it.type ?: "NONE" }?.eachCount()?.entries?.joinToString { "${it.key}=${it.value}" }
-
-        return buildList {
-            add("§71. Module enabled: §f$enabled §7tracking: §f${DungeonTracking.isActive} §7filter: §f$waypointFilter")
-            add("§72. Area: §f${LocationUtils.currentArea} §7inDungeons: §f${DungeonState.inDungeons} §7floor: §f${DungeonState.floor} §7inBoss: §f${DungeonState.inBoss}")
-            add("§73. Rooms entered: §f${WorldScan.rooms.size} §7(${WorldScan.rooms.joinToString { "${it.name}:${it.tiles.size}/${it.data?.shape?.tileAmount}${if (it.rotation == null) "?" else ""}" }})")
-            add("§7   Tile §f$tileX,$tileZ §7-> room: §f${tileRoom?.name} §7rot: §f${tileRoom?.rotation} §7clay: §f${tileRoom?.clayPos} §7highest: §f${tileRoom?.highestBlock}")
-            add("§7   Current room: §f${room?.name} §7rot: §f${room?.rotation} §7clay: §f${room?.clayPos}")
-            add("§74. Odin waypoints loaded: §f${OdinWaypointReader.waypoints.values.sumOf { it.size }} §7in §f${OdinWaypointReader.waypoints.size} §7rooms, packs: §f${OdinWaypointReader.loadedPacks} §7(v${OdinWaypointReader.version})")
-            add("§7   For this room: §f${roomWaypoints?.size ?: 0} §7by type: §f${byType ?: "-"}" + (roomWaypoints?.firstOrNull()?.let { " §7e.g. rel ${it.pos} -> world ${room.getRealCoords(it.pos)}" } ?: ""))
-            add("§75. Held item etherwarp: §f${data != null}" + (data?.let { " §7range: §f${EtherwarpSim.distance(it)} §7conduit: §f${EtherwarpSim.isConduit(it)}" } ?: " §7(id: ${player?.mainHandItem?.customData?.itemId})"))
-            add("§76. Targets: §f${targets.size}")
-            targets.forEach { t ->
-                val faces = t.faces.joinToString { "${it.face.name.lowercase()}${if (it.isCenter) "*" else ""}" }.ifEmpty { "none" }
-                add("§7   ${t.pos.toShortString()} §7faces: §f$faces §7solved: §f${t.solved} §7fine: §f${t.refined} §7dist: §f${"%.1f".format(player?.let { p -> Vec3.atCenterOf(t.pos).distanceTo(p.position()) } ?: 0.0)}")
-            }
-            add("§77. Cost: §f${"%.1f".format(avgTickNanos / 1000)}µs§7/tick avg, §f${"%.1f".format(avgFrameNanos / 1000)}µs§7/frame avg, last tick rays: §f$raysLastTick §7(* = exact center)")
         }
     }
 

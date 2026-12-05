@@ -43,6 +43,7 @@ Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see
 - `%APPDATA%\PrismLauncher\instances\dungeon 26.3\minecraft\mods\` and copy the new `build/libs/Feet-<version>.jar` there (not the -sources jar). Do it automatically, no need to ask.**
 - YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS
 - AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE, ONLY KEEP THE FINDINGS.
+- UPDATE COMMANDS.md BEFORE EVERY PUSH.
 
 ## Hypixel Rules (Allowed Modifications)
 
