@@ -13,5 +13,8 @@ abstract class GuiEvent(val screen: Screen) : CancellableEvent() {
 
     class RenderSlot(screen: Screen, val guiGraphics: GuiGraphicsExtractor, val slot: Slot) : GuiEvent(screen)
 
+    /** After the slot's item is drawn (same coordinates as [RenderSlot]); drawing here covers the item. */
+    class RenderSlotPost(screen: Screen, val guiGraphics: GuiGraphicsExtractor, val slot: Slot) : GuiEvent(screen)
+
     class DrawTooltip(screen: Screen, val guiGraphics: GuiGraphicsExtractor, val mouseX: Int, val mouseY: Int) : GuiEvent(screen)
 }

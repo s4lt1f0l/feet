@@ -83,6 +83,9 @@ sealed interface SecretPickupEvent : Event {
 }
 
 /** The server teleported you right after an Etherwarp click. [position] is where you landed (feet). */
+/** Posted per entity per frame; cancel to skip rendering it. */
+class RenderEntityCheckEvent(val entity: Entity) : CancellableEvent()
+
 class EtherwarpLandEvent(val position: Vec3) : Event
 object ScreenCloseEvent : Event
 class SetSlotEvent(val slotIndex: Int, val itemStack: ItemStack, val slots: List<Slot>, val menu: AbstractContainerMenu) : Event

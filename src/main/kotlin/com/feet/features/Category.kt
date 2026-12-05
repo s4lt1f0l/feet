@@ -21,6 +21,8 @@ data class Category private constructor(val name: String) {
         val SKYBLOCK = custom("Skyblock")
         @JvmField
         val NETHER = custom("Nether")
+        @JvmField
+        val RIFT = custom("Rift")
 
         /**
          * Returns a category with name provided.

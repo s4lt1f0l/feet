@@ -19,6 +19,7 @@ import com.feet.features.impl.dungeon.RouteGuide
 import com.feet.features.impl.nether.KuudraHitIndicator
 import com.feet.features.impl.nether.KuudraP5Timer
 import com.feet.features.impl.nether.KuudraReminders
+import com.feet.features.impl.nether.LastBreathAlert
 import com.feet.features.impl.render.CpsCounter
 import com.feet.features.impl.render.LavaReplacement
 import com.feet.features.impl.render.MobHealthBars
@@ -27,6 +28,13 @@ import com.feet.features.impl.skyblock.Clock
 import com.feet.features.impl.skyblock.CroesusProfit
 import com.feet.features.impl.skyblock.SendCoords
 import com.feet.features.impl.skyblock.Navigation
+import com.feet.features.impl.skyblock.VolcanoAlert
+import com.feet.features.impl.skyblock.ItemList
+import com.feet.features.impl.rift.CruxTalisman
+import com.feet.features.impl.rift.DanceRoomHelper
+import com.feet.features.impl.rift.EnigmaSouls
+import com.feet.features.impl.rift.MirrorverseParkour
+import com.feet.features.impl.rift.VampireSlayer
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.fabricmc.loader.api.FabricLoader
@@ -66,7 +74,8 @@ object ModuleManager {
 
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
-            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, CroesusProfit, SendCoords, LavaReplacement, Navigation, CpsCounter,
+            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, LastBreathAlert, KuudraReminders, CroesusProfit, SendCoords, LavaReplacement, Navigation, CpsCounter,
+            VolcanoAlert, ItemList, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer,
         )
 
         // hashmap, but would need to keep track when setting values change

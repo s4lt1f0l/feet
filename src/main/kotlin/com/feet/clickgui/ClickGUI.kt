@@ -187,8 +187,13 @@ object ClickGUI : FeetScreen(Component.literal("Click GUI")) {
         selectModule(list[next])
     }
 
+    /** Screen to go back to when the GUI closes (e.g. the inventory it was opened from); null = close to game. */
+    var returnTo: net.minecraft.client.gui.screens.Screen? = null
+
     override fun onClose() {
         Popover.close()
-        super.onClose()
+        val back = returnTo
+        returnTo = null
+        if (back != null) mc.setScreenAndShow(back) else super.onClose()
     }
 }

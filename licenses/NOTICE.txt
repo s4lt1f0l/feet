@@ -8,6 +8,12 @@ licensed under the GNU Lesser General Public License v2.1 (see SkyHanni-LGPL-2.1
   src/main/kotlin/com/feet/utils/tracker/FeetTracker.kt
   src/main/kotlin/com/feet/utils/tracker/FeetItemTracker.kt
   src/main/kotlin/com/feet/utils/navigation/Graph.kt
+  src/main/kotlin/com/feet/features/impl/rift/ParkourCourse.kt
+  src/main/kotlin/com/feet/features/impl/rift/DanceRoomHelper.kt
+  src/main/kotlin/com/feet/features/impl/rift/MirrorverseParkour.kt
+  src/main/kotlin/com/feet/features/impl/rift/CruxTalisman.kt
+  src/main/kotlin/com/feet/features/impl/rift/EnigmaSouls.kt
+  src/main/kotlin/com/feet/features/impl/rift/VampireSlayer.kt
   src/main/kotlin/com/feet/utils/navigation/GraphUtils.kt
   src/main/kotlin/com/feet/utils/navigation/ChatActions.kt
   src/main/kotlin/com/feet/utils/navigation/PathRenderer.kt
@@ -25,9 +31,16 @@ available to anyone who receives a Feet jar.
 
 Navigation graph data is not bundled: it is downloaded at runtime from SkyHanni-REPO
 (https://github.com/hannibal002/SkyHanni-REPO, MIT License, Copyright (c) 2022 hannibal2)
-and cached in config/feet/graphs.
+and cached in config/feet/graphs. Rift data (dance moves, parkour courses, Enigma Soul positions) comes from
+the same repo's constants and is cached in config/feet/repo.
 
 Kuudra 2nd supply safespot coordinates in src/main/kotlin/com/feet/features/impl/nether/KuudraReminders.kt
 (Shop Safe, X Cannon, Square) are taken from IQ (https://github.com/iqaddons/IQ,
 src/client/resources/default-config/iq/new_etherwarp_waypoints.json), licensed under the Apache License 2.0
 (see IQ-Apache-2.0.txt).
+
+Item list data is not bundled: it is downloaded at runtime from NotEnoughUpdates-REPO
+(https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO, MIT License) and cached in config/feet/neu-repo.
+
+The search grammar in src/main/kotlin/com/feet/utils/itemlist/ItemSearch.kt is adapted from
+Roughly Enough Items (https://github.com/shedaniel/RoughlyEnoughItems, MIT License, Copyright (c) shedaniel).

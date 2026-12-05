@@ -13,6 +13,7 @@
     "mixins.ChatScreenMixin",
     "mixins.ClientLevelMixin",
     "mixins.ClientPacketListenerMixin",
+    "mixins.EntityRenderDispatcherMixin",
     "mixins.FluidStateModelSetMixin",
     "mixins.GUIMixin",
     "mixins.KeyBindingMixin",

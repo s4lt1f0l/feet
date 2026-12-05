@@ -1,6 +1,5 @@
 package com.feet.features.impl.nether
 
-import com.feet.FeetMod
 import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.feet.clickgui.settings.impl.SectionSetting
 import com.feet.clickgui.settings.impl.BooleanSetting
@@ -13,7 +12,6 @@ import com.feet.events.core.on
 import com.feet.events.core.onReceive
 import com.feet.features.Module
 import com.feet.utils.Color
-import com.feet.utils.ServerUtils
 import com.feet.utils.render.drawTracer
 import com.feet.utils.render.textDim
 import com.feet.utils.modMessage
@@ -21,8 +19,6 @@ import com.feet.utils.playSoundAtPlayer
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.dungeon.DungeonTracking
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
@@ -31,9 +27,6 @@ import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
-import net.minecraft.network.protocol.game.ClientboundRespawnPacket
-import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.world.BossEvent
 import net.minecraft.world.entity.Relative
 import net.minecraft.world.entity.ai.attributes.Attributes
@@ -41,8 +34,6 @@ import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.entity.monster.cubemob.MagmaCube
 import net.minecraft.world.phys.Vec3
-import java.io.File
-import java.io.FileWriter
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -58,7 +49,6 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Counted in server ticks (Hypixel's per-tick ping packets), so TPS lag stretches it correctly. Both the drop and the
  * lair teleport reach you equally late, so no ping offset is needed for the moment you see the teleport.
- * With Record on, every transition is logged to config/feet/kuudra-p5-log.jsonl.
  */
 object KuudraP5Timer : Module(
     name = "Kuudra P5 Timer",
@@ -84,15 +74,11 @@ object KuudraP5Timer : Module(
     }
     private val dangerSound by BooleanSetting("Danger Sound", true, desc = "Plays a sound when the ground below you becomes a warning block (you step onto one, or one appears under you).")
     private val loggingSection by SectionSetting("Logging")
-    private val record by BooleanSetting("Record", false, desc = "Records each transition (ticks, teleports, Kuudra, Elle lines) to config/feet/kuudra-p5-log.jsonl.")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
 
     private const val THRESHOLD = 0.2501f
     private const val CANCEL_BELOW = 0.249f
     private const val CANCEL_WINDOW = 40 // ticks: bar dropping further this soon = no P5 (lower tier)
-    private const val JUMP_MIN_TICKS = 50
-    private const val JUMP_DIST = 12.0
-    private const val BIG_TELEPORT = 4.0
     private const val DROP_MIN_DIST = 10.0
     private const val DROP_MEMORY_TICKS = 60 // a drop this long before the bar anchor still counts
     private const val KUUDRA_RISE_Y = 100.0
@@ -104,8 +90,6 @@ object KuudraP5Timer : Module(
     private const val PHASE_TICKS = 16
     private const val DANGER_TICKS = 79
     private const val LAIR_MAX_Y = 30 // updates above this are the arena overhead, not the lair floor
-
-    private val logFile = File(FeetMod.configFile, "kuudra-p5-log.jsonl")
 
     // ---- server tick clock (written on netty thread) ----
     @Volatile private var serverTicks = 0L
@@ -121,17 +105,13 @@ object KuudraP5Timer : Module(
     private enum class Source(val label: String) { DROP("drop"), KUUDRA("kuudra rise"), BAR("boss bar") }
 
     // ---- current transition ----
-    private class Run(val anchorTick: Long, val anchorMs: Long, val pingAvg: Int, val tps: Float) {
-        val events = JsonArray()
-        val teleports = ArrayList<Pair<Long, Long>>() // serverTicks after anchor, ms after anchor
+    private class Run(val anchorTick: Long, val anchorMs: Long) {
         var source = Source.BAR
         var targetTick = 0L // absolute server tick of the predicted lair teleport
-        var jumpTick: Long? = null
         var lairTick: Long? = null // ticks after anchor
         var lairMs: Long? = null
         var zeroMs: Long? = null
         var endClientTick: Long? = null
-        var lastKuudraPos: Vec3? = null
         var kuudraRiseSeen = false
     }
 
@@ -181,16 +161,6 @@ object KuudraP5Timer : Module(
             })
         }
 
-        onReceive<ClientboundSystemChatPacket> {
-            if (overlay()) return@onReceive
-            val text = content().string
-            if (!text.contains("[NPC] Elle")) return@onReceive
-            val r = run ?: return@onReceive
-            val tick = serverTicks
-            val ms = System.currentTimeMillis()
-            mc.execute { if (run === r) event(r, "elle", tick, ms) { addProperty("text", text.substringAfter(": ")) } }
-        }
-
         onReceive<ClientboundPlayerPositionPacket> {
             val tick = serverTicks
             val ms = System.currentTimeMillis()
@@ -211,15 +181,7 @@ object KuudraP5Timer : Module(
             val r = run ?: return@onReceive
             mc.execute {
                 if (run !== r) return@execute
-                if (dist >= BIG_TELEPORT) r.teleports.add((tick - r.anchorTick) to (ms - r.anchorMs))
-                event(r, "teleport", tick, ms) {
-                    add("from", vec(from)); add("to", vec(to)); addProperty("dist", round(dist))
-                    addProperty("big", dist >= BIG_TELEPORT)
-                    addProperty("relatives", rel.joinToString { it.name })
-                    if (isDrop) addProperty("drop", true)
-                    if (isLair) addProperty("lair", true)
-                }
-                if (isDrop) retarget(r, Source.DROP, tick + DROP_TICKS, tick, ms)
+                if (isDrop) retarget(r, Source.DROP, tick + DROP_TICKS)
                 if (isLair && r.lairTick == null) {
                     r.lairTick = tick - r.anchorTick
                     r.lairMs = ms - r.anchorMs
@@ -227,37 +189,13 @@ object KuudraP5Timer : Module(
             }
         }
 
-        onReceive<ClientboundSetTitleTextPacket> {
-            val r = run ?: return@onReceive
-            val tick = serverTicks
-            val ms = System.currentTimeMillis()
-            val t = text().string
-            mc.execute { if (run === r) event(r, "server_title", tick, ms) { addProperty("text", t) } }
-        }
-
-        onReceive<ClientboundRespawnPacket> {
-            val r = run ?: return@onReceive
-            val tick = serverTicks
-            val ms = System.currentTimeMillis()
-            mc.execute { if (run === r) event(r, "respawn", tick, ms) {} }
-        }
-
         on<TickEvent.End> {
             clientTick++
             val r = run ?: return@on
-            val player = mc.player ?: return@on
+            if (mc.player == null) return@on
             val now = System.currentTimeMillis()
-            trackKuudra(r, now)
-            event(r, "tick", serverTicks, now) {
-                add("pos", vec(player.position()))
-                kuudra?.let { add("kuudra", vec(it.position())) }
-                addProperty("remainingMs", remainingMs(r))
-                addProperty("source", r.source.name)
-            }
-            if (r.zeroMs == null && remainingMs(r) <= 0) {
-                r.zeroMs = now - r.anchorMs
-                event(r, "predicted_zero", serverTicks, now) { addProperty("source", r.source.name) }
-            }
+            trackKuudra(r)
+            if (r.zeroMs == null && remainingMs(r) <= 0) r.zeroMs = now - r.anchorMs
             if (r.endClientTick == null && r.zeroMs != null && r.lairTick != null) r.endClientTick = clientTick + 60 // 3s after
             val end = r.endClientTick
             if (end != null && clientTick >= end) finish(r, "done")
@@ -311,9 +249,9 @@ object KuudraP5Timer : Module(
         val r = run
         if (r == null) {
             if (prev > THRESHOLD && progress <= THRESHOLD && LocationUtils.isCurrentArea(Island.Kuudra)) {
-                val nr = Run(tick, ms, ServerUtils.averagePing, ServerUtils.averageTps)
+                val nr = Run(tick, ms)
                 val drop = lastDropTick
-                mc.execute { start(nr, prev, progress, drop) }
+                mc.execute { start(nr, drop) }
             }
         } else if (progress < CANCEL_BELOW && tick - r.anchorTick < CANCEL_WINDOW) {
             mc.execute { if (run === r) { run = null } } // lower tier: bar keeps dropping, no P5
@@ -321,13 +259,11 @@ object KuudraP5Timer : Module(
     }
 
     /** Switches to a better timing source. Never downgrades (DROP > KUUDRA > BAR). */
-    private fun retarget(r: Run, source: Source, target: Long, tick: Long, ms: Long) {
+    private fun retarget(r: Run, source: Source, target: Long) {
         if (source.ordinal > r.source.ordinal || (source == r.source && source != Source.BAR)) return
-        val old = r.source
         r.source = source
         r.targetTick = target
         r.zeroMs = null
-        event(r, "retarget", tick, ms) { addProperty("from", old.name); addProperty("to", source.name); addProperty("targetTicks", target - r.anchorTick) }
     }
 
     /** Netty thread. */
@@ -339,14 +275,25 @@ object KuudraP5Timer : Module(
     }
 
     /**
-     * Server ticks (fractional, interpolated between tick packets) until the first non-air block straight below you
+     * Server ticks (fractional, interpolated between tick packets) until the first non-air block below any part of your hitbox (most urgent column)
      * stops being a warning block. Null when it isn't one or you're not in the lair.
      */
     private fun dangerTicksLeft(): Double? {
         if (!inLair) return null
         val level = mc.level ?: return null
         val player = mc.player ?: return null
-        val pos = BlockPos.MutableBlockPos(player.blockX, player.blockY, player.blockZ)
+        // Every block column under your hitbox (up to 4 at an edge/corner), most urgent wins.
+        val box = player.boundingBox
+        var best: Double? = null
+        for (x in Math.floor(box.minX + 1e-3).toInt()..Math.floor(box.maxX - 1e-3).toInt())
+            for (z in Math.floor(box.minZ + 1e-3).toInt()..Math.floor(box.maxZ - 1e-3).toInt()) {
+                val left = columnTicksLeft(level, BlockPos.MutableBlockPos(x, player.blockY, z)) ?: continue
+                if (best == null || left < best) best = left
+            }
+        return best
+    }
+
+    private fun columnTicksLeft(level: net.minecraft.world.level.Level, pos: BlockPos.MutableBlockPos): Double? {
         while (pos.y > level.minY && level.getBlockState(pos).isAir) pos.move(0, -1, 0)
         val phase = DANGER_PHASES.indexOf(level.getBlockState(pos).block)
         if (phase < 0) return null
@@ -365,23 +312,12 @@ object KuudraP5Timer : Module(
         it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0
     } as MagmaCube?
 
-    private fun trackKuudra(r: Run, now: Long) {
+    private fun trackKuudra(r: Run) {
         if (kuudra?.isRemoved != false) kuudra = findKuudra()
         val k = kuudra ?: return
-        val pos = k.position()
-        if (!r.kuudraRiseSeen && pos.y > KUUDRA_RISE_Y) {
+        if (!r.kuudraRiseSeen && k.position().y > KUUDRA_RISE_Y) {
             r.kuudraRiseSeen = true
-            event(r, "kuudra_rise", serverTicks, now) { add("pos", vec(pos)) }
-            retarget(r, Source.KUUDRA, serverTicks + RISE_TICKS, serverTicks, now)
-        }
-        val last = r.lastKuudraPos
-        r.lastKuudraPos = pos
-        if (last == null || r.jumpTick != null) return
-        val ticks = serverTicks - r.anchorTick
-        val horiz = Math.hypot(pos.x - last.x, pos.z - last.z)
-        if (ticks >= JUMP_MIN_TICKS && horiz > JUMP_DIST) {
-            r.jumpTick = ticks
-            event(r, "kuudra_jump", serverTicks, now) { add("from", vec(last)); add("to", vec(pos)); addProperty("horiz", round(horiz)) }
+            retarget(r, Source.KUUDRA, serverTicks + RISE_TICKS)
         }
     }
 
@@ -391,18 +327,13 @@ object KuudraP5Timer : Module(
         return (r.targetTick - serverTicks) * 50 - sinceTick
     }
 
-    private fun start(r: Run, prev: Float, progress: Float, drop: Long?) {
+    private fun start(r: Run, drop: Long?) {
         run?.let { finish(it, "re-anchored") }
         run = r
         r.targetTick = r.anchorTick + BAR_TICKS
-        event(r, "anchor", r.anchorTick, r.anchorMs) {
-            addProperty("pingAvg", r.pingAvg); addProperty("tps", r.tps)
-            addProperty("barPrev", prev); addProperty("bar", progress)
-            addProperty("transitionTicks", BAR_TICKS); addProperty("dropTicks", DROP_TICKS); addProperty("riseTicks", RISE_TICKS)
-        }
         // Dropped shortly before the bar hit 25%: time from that drop.
         if (drop != null && r.anchorTick - drop in 0..DROP_MEMORY_TICKS) {
-            retarget(r, Source.DROP, drop + DROP_TICKS, drop, r.anchorMs)
+            retarget(r, Source.DROP, drop + DROP_TICKS)
         }
     }
 
@@ -410,30 +341,6 @@ object KuudraP5Timer : Module(
         if (run === r) run = null
         val predictedTicks = r.targetTick - r.anchorTick
         val errorTicks = r.lairTick?.let { it - predictedTicks }
-        val summary = JsonObject().apply {
-            addProperty("type", "summary")
-            addProperty("t", System.currentTimeMillis())
-            addProperty("anchor", "bossbar25")
-            addProperty("source", r.source.name)
-            addProperty("reason", reason)
-            addProperty("pingAvg", r.pingAvg)
-            addProperty("tps", r.tps)
-            addProperty("predictedTicks", predictedTicks)
-            addProperty("lairTicks", r.lairTick)
-            addProperty("lairMs", r.lairMs)
-            addProperty("errorTicks", errorTicks)
-            addProperty("kuudraJumpTicks", r.jumpTick)
-            addProperty("predictedZeroMs", r.zeroMs)
-            add("bigTeleports", JsonArray().apply {
-                r.teleports.forEach { (t, ms) -> add(JsonObject().apply { addProperty("ticks", t); addProperty("ms", ms) }) }
-            })
-        }
-        if (record) runCatching {
-            FileWriter(logFile, Charsets.UTF_8, true).buffered().use { w ->
-                for (e in r.events) { w.write(e.toString()); w.newLine() }
-                w.write(summary.toString()); w.newLine()
-            }
-        }
         if (chatSummary) {
             val err = errorTicks?.let { e ->
                 val c = if (kotlin.math.abs(e) <= 2) "§a" else if (kotlin.math.abs(e) <= 10) "§e" else "§c"
@@ -442,18 +349,4 @@ object KuudraP5Timer : Module(
             modMessage("§7P5 timer (${r.source.label}): lair §f${r.lairTick?.let { "${it}t" } ?: "?"}§7, predicted §f${predictedTicks}t§7, error $err §7($reason)")
         }
     }
-
-    private inline fun event(r: Run, type: String, tick: Long, ms: Long, build: JsonObject.() -> Unit) {
-        if (!record) return
-        r.events.add(JsonObject().apply {
-            addProperty("type", type)
-            addProperty("t", ms)
-            addProperty("serverTick", tick - r.anchorTick)
-            addProperty("ms", ms - r.anchorMs)
-            build()
-        })
-    }
-
-    private fun vec(v: Vec3) = JsonArray().apply { add(round(v.x)); add(round(v.y)); add(round(v.z)) }
-    private fun round(d: Double) = Math.round(d * 1000) / 1000.0
 }

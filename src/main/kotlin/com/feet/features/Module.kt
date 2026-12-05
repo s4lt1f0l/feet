@@ -155,10 +155,11 @@ abstract class Module(
                 packageName.contains("nether") -> Category.KUUDRA
                 packageName.contains("render") -> Category.RENDER
                 packageName.contains("skyblock") -> Category.SKYBLOCK
+                packageName.contains("rift") -> Category.RIFT
                 else -> throw IllegalStateException(
                     "Module ${clazz.name} failed to get category from the package it is in." +
                             "Either manually assign a category," +
-                            " or put it under any valid package (dungeon, boss, nether, render, skyblock))"
+                            " or put it under any valid package (dungeon, boss, nether, render, skyblock, rift))"
                 )
             }
         }
