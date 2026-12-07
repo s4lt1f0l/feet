@@ -44,11 +44,27 @@ class ModuleConfig internal constructor(file: File) {
                 val jsonArray = JsonParser.parseString(this).asJsonArray ?: return
                 for (modules in jsonArray) {
                     val moduleObj = modules?.asJsonObject ?: continue
-                    val module = this@ModuleConfig.modules[moduleObj.get("name").asString.lowercase()] ?: continue
-                    if (moduleObj.get("enabled").asBoolean != module.enabled) module.toggle()
+                    val savedName = moduleObj.get("name").asString.lowercase()
+                    // Last Breath Alert (0.28.15) merged into Hit Indicator: its on/off + settings become "Last Breath …" settings.
+                    val lastBreath = savedName == "last breath alert"
+                    // Lore Info (0.28.31) merged into Item List: same setting names; Lore Info off = both its settings off.
+                    if (savedName == "lore info") {
+                        val itemList = this@ModuleConfig.modules["item list"] ?: continue
+                        val on = moduleObj.get("enabled")?.asBoolean ?: true
+                        val saved = moduleObj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject
+                        for (name in listOf("Dungeon Quality", "Dye Hex")) {
+                            val value = if (on) saved?.get(name) ?: continue else com.google.gson.JsonPrimitive(false)
+                            (itemList.settings[name] as? Saving)?.read(value, gson)
+                        }
+                        continue
+                    }
+                    val module = this@ModuleConfig.modules[if (lastBreath) "hit indicator" else RENAMED[savedName] ?: savedName] ?: continue
+                    if (lastBreath) (module.settings["Last Breath"] as? Saving)?.read(moduleObj.get("enabled"), gson)
+                    else if (moduleObj.get("enabled").asBoolean != module.enabled) module.toggle()
                     val settingObj = moduleObj.get("settings")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet() ?: continue
                     for ((key, value) in settingObj) {
-                        (module.settings[key] as? Saving)?.apply { read(value ?: continue, gson) }
+                        val name = if (lastBreath) "Last Breath $key" else key
+                        (module.settings[name] as? Saving)?.apply { read(value ?: continue, gson) }
                     }
                 }
             }
@@ -86,6 +102,12 @@ class ModuleConfig internal constructor(file: File) {
 
     private companion object {
         private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
+        /** Old saved module name (lowercase) → current one, so renamed modules keep their settings. */
+        private val RENAMED = mapOf(
+            "kuudra hit indicator" to "hit indicator",
+            "kuudra p5 timer" to "p5 timer",
+            "kuudra reminders" to "reminders",
+        )
     }
 
     override fun toString(): String {

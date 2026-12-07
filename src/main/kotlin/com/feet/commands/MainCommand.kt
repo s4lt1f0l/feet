@@ -10,6 +10,7 @@ import com.feet.features.ModuleManager
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
 import com.feet.features.impl.render.CpsCounter
+import com.feet.features.impl.skyblock.DyePreview
 
 val mainCommand = Commodore("feet") {
     runs {
@@ -18,6 +19,10 @@ val mainCommand = Commodore("feet") {
 
     literal("edithud").runs {
         mc.schedule { mc.setScreenAndShow(HudManager) }
+    }
+
+    literal("dye").runs {
+        mc.schedule { DyePreview.openScreen() }
     }
 
     literal("reloadwaypoints").runs {

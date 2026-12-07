@@ -1,6 +1,9 @@
 package com.feet.features.impl.nether
 
+import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.feet.clickgui.settings.impl.BooleanSetting
+import com.feet.clickgui.settings.impl.NumberSetting
+import com.feet.clickgui.settings.impl.StringSetting
 import com.feet.events.LevelEvent
 import com.feet.events.MessageEvent
 import com.feet.events.TickEvent
@@ -13,18 +16,26 @@ import com.feet.utils.playSoundAtPlayer
 import com.feet.utils.render.ScreenAlert
 import net.minecraft.sounds.SoundEvents
 import com.feet.utils.itemId
+import com.feet.utils.itemlist.NeuStacks
+import com.feet.utils.modMessage
+import com.feet.utils.sendCommand
 import com.feet.utils.render.textDim
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.network.protocol.game.ServerboundPunchPacket
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.monster.cubemob.MagmaCube
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.level.ClipContext
 import java.util.Locale
 
 /**
@@ -39,10 +50,15 @@ import java.util.Locale
  *   within 3 blocks of Kuudra's hitbox = hit (hits log: 297 arrows ≤2.61, then a gap, misses ≥4.46).
  *   Only counts if Twilight Arrow Poison was in your inventory when you fired.
  * Durations and detection are fixed from those logs; timers start half your ping after the click.
+ * - Last Breath: local chat line "x N" per shot that hits (misses ignored, max 1 per shot). Shot = RELEASE_USE_ITEM
+ *   holding LAST_BREATH; every arrow spawning 0..14 ticks later within 4 blocks of your eyes is tracked (LB fires ~2),
+ *   except arrows whose spawn data names another player. Removed arrow = hit if its last position is within 3 blocks
+ *   of Kuudra (Last Breath log 12-05: hits ≤1.92, misses ≥3.15; no hit sound exists), or its path from the previous
+ *   position to 2 ticks ahead crosses Kuudra's box (catches fast / point-blank arrows sampled late).
  */
 object KuudraHitIndicator : Module(
-    name = "Kuudra Hit Indicator",
-    description = "HUD timers for your own Ice Spray freeze (5s) and Twilight Arrow Poison (20s) hits on Kuudra."
+    name = "Hit Indicator",
+    description = "HUD timers for your own Ice Spray freeze (5s) and Twilight Arrow Poison (20s) hits on Kuudra, and Last Breath hit messages."
 ) {
 
     override val areas = setOf(Island.Kuudra)
@@ -50,6 +66,10 @@ object KuudraHitIndicator : Module(
     private val endingWarning by BooleanSetting("Ending Warning", true, desc = "Big title when the freeze has 1s left or the poison 3s left, so you can recast.")
     private val alertSound by BooleanSetting("Alert Sound", true, desc = "Play a sound with each title.")
     private val onlyInKuudra by BooleanSetting("Only In Kuudra", true, desc = "Hide the HUD outside Kuudra.")
+    private val lastBreath by BooleanSetting("Last Breath", true, desc = "Local chat message when your Last Breath arrow hits Kuudra (x1, x2, ...). Misses are ignored. Hit = guessed, only you see it.")
+    private val lbResetAfter by NumberSetting("Last Breath Reset After", 10, 1..60, 1, desc = "Last Breath hit counter goes back to 0 after this many seconds without a hit.", unit = "s").withDependency { lastBreath }
+    private val lbPartyChat by BooleanSetting("Last Breath Party Chat", false, desc = "Also sends each Last Breath hit to party chat automatically. Auto-sending chat on events is against Hypixel rules: ban risk, your choice. Messages are queued 1 second apart, none skipped.").withDependency { lastBreath }
+    private val lbText by StringSetting("Last Breath Text", "Last Breath hit Kuudra x{n}", 64, desc = "Text for the local and party chat hit message. {n} = hit count. Keep {n} for party chat: Hypixel blocks the same message twice in a row.", placeholder = "Last Breath hit Kuudra x{n}").withDependency { lastBreath }
 
     private val hud by HUD("Kuudra Hits", "Ice Spray freeze and Twilight timers on Kuudra.") { example ->
         if (example) {
@@ -64,6 +84,35 @@ object KuudraHitIndicator : Module(
         val (w1, h1) = textDim(l1, 0, 0)
         val (w2, _) = textDim(l2, 0, h1 + 1)
         maxOf(w1, w2) to (h1 * 2 + 1)
+    }
+
+    /** Arrow poisons in your inventory. Next shot uses the first one in inventory order (hotbar 1-9, then main inventory). */
+    private val poisonHud by HUD("Arrow Poisons", "Twilight / Toxic Arrow Poison count in your inventory. Outline + ▶ = the one your next arrow uses (first in inventory order).") { example ->
+        if (!example && onlyInKuudra && !LocationUtils.isCurrentArea(Island.Kuudra)) return@HUD 0 to 0
+        val counts = HashMap<String, Int>()
+        var first: String? = null
+        if (example) { counts[POISON_ID] = 32; counts[TOXIC_ID] = 64; first = POISON_ID }
+        else {
+            val inv = mc.player?.inventory ?: return@HUD 0 to 0
+            for (i in 0 until 36) {
+                val st = inv.getItem(i)
+                val id = st.itemId
+                if (id != POISON_ID && id != TOXIC_ID) continue
+                counts.merge(id, st.count, Int::plus)
+                if (first == null) first = id
+            }
+        }
+        val w = 84
+        POISONS.forEachIndexed { i, (id, label) ->
+            val y = i * 18
+            val n = counts[id] ?: 0
+            if (id == first) outline(0, y, w, 18, 0xFFFFFF55.toInt())
+            item(NeuStacks.stack(id), 1, y + 1)
+            if (n == 0) fill(1, y + 1, 17, y + 17, 0xA0000000.toInt())
+            val text = if (n == 0) "§8$label 0" else (if (id == first) "§e▶ " else "") + "$label §f$n"
+            textDim(text, 20, y + 5)
+        }
+        w to POISONS.size * 18
     }
 
     // ---- Alerts ----
@@ -123,8 +172,17 @@ object KuudraHitIndicator : Module(
     private const val SPRAY_RANGE = 7.5
     private const val SPRAY_ANGLE = 30f
     private const val ARROW_MARGIN = 3.0
+    /** Server arrows hit entity boxes grown by 0.3; a bit more for client/server drift. */
+    private const val ARROW_BOX_GROW = 0.5
+    /** Arrow removed farther than this from you = probably left the server's tracking range, not a hit/landing. */
+    private const val FAR_REMOVE = 40.0
+    /** Fero sound counts up to this many ticks after a Last Breath arrow vanished (ping delay), and this close to you. */
+    private const val FERO_WINDOW = 10
+    private const val FERO_RANGE = 3.0
 
     private const val POISON_ID = "TWILIGHT_ARROW_POISON"
+    private const val TOXIC_ID = "TOXIC_ARROW_POISON"
+    private val POISONS = listOf(POISON_ID to "§5Twilight", TOXIC_ID to "§2Toxic")
     private const val SPRAY_ID = "ICE_SPRAY_WAND"
     private val sprayFailRegex = Regex("mystical force|blocks in the way|on cooldown|enough mana", RegexOption.IGNORE_CASE)
 
@@ -147,16 +205,37 @@ object KuudraHitIndicator : Module(
     private class Tracked(val shot: Shot, var pos: Vec3)
     private val arrows = HashMap<Int, Tracked>()
 
+    // ---- Last Breath ----
+    private const val LB_ID = "LAST_BREATH"
+    /**
+     * [lastRemoveTick]: when one of this shot's arrows last vanished (fero sound window).
+     * [geo] / [fero]: what each check said, kept separately so the log can compare them (one `lbShot` line per shot).
+     */
+    private class LbShot(val tick: Long) {
+        var hit = false; var lastRemoveTick = -1000L; var arrows = 0; var logged = false
+        var geo: String? = null; var fero: String? = null
+    }
+    /** [crossed]: the client's own copy of the arrow flew through Kuudra's box on some tick. */
+    private class LbArrow(val shot: LbShot, var prev: Vec3, var pos: Vec3, var vel: Vec3, var crossed: Boolean = false)
+    private var lbShot: LbShot? = null
+    private val lbArrows = HashMap<Int, LbArrow>()
+    private var lbHits = 0
+    private var lbLastHitMs = 0L
+    private var lbLastPartyMs = 0L
+    private val lbPartyQueue = ArrayDeque<String>()
+
     init {
         on<LevelEvent.Load> {
             kuudra = null; arrows.clear(); lastShot = null; lastCast = null
+            lbArrows.clear(); lbShot = null; lbHits = 0; lbPartyQueue.clear()
             freezeEnd = 0; twilightEnd = 0; sprayFlash = null; arrowFlash = null
         }
 
         on<TickEvent.End> {
             clientTick++
             checkEndingWarnings()
-            if (!LocationUtils.isCurrentArea(Island.Kuudra)) { kuudra = null; return@on }
+            sendQueuedParty()
+            if (!LocationUtils.isCurrentArea(Island.Kuudra)) { kuudra = null; lbArrows.clear(); return@on }
             val level = mc.level ?: return@on
             if (kuudra?.isRemoved != false) kuudra = level.entitiesForRendering().firstOrNull {
                 it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0
@@ -168,11 +247,32 @@ object KuudraHitIndicator : Module(
                 if (e != null) t.pos = e.position()
                 if (clientTick - t.shot.tick > 100) it.remove() // 5s: lost arrow
             }
+            val lb = lbArrows.entries.iterator()
+            while (lb.hasNext()) {
+                val e = lb.next()
+                val a = e.value
+                level.getEntity(e.key)?.let { ent -> a.prev = a.pos; a.pos = ent.position(); a.vel = ent.deltaMovement }
+                kuudra?.let { k -> if (!a.crossed && k.boundingBox.inflate(ARROW_BOX_GROW).clip(a.prev, a.pos).isPresent) a.crossed = true }
+                if (clientTick - a.shot.tick > 100) lb.remove()
+            }
+            lbShot?.let { s ->
+                val done = lbArrows.values.none { it.shot === s } && s.lastRemoveTick >= 0 && clientTick - s.lastRemoveTick > FERO_WINDOW
+                if (done || clientTick - s.tick > 100) logLbShot(s)
+            }
         }
 
         onSend<ServerboundUseItemPacket> {
             val hand = hand
             mc.execute { onClick(hand) }
+        }
+        onSend<ServerboundPlayerActionPacket> {
+            if (action != ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM) return@onSend
+            mc.execute {
+                if (lastBreath && LocationUtils.isCurrentArea(Island.Kuudra) && mc.player?.mainHandItem?.itemId?.contains(LB_ID) == true) {
+                    lbShot?.let { logLbShot(it) }
+                    lbShot = LbShot(clientTick)
+                }
+            }
         }
         onSend<ServerboundPunchPacket> {
             mc.execute { onClick(null) } // shortbows also fire on left click
@@ -193,9 +293,17 @@ object KuudraHitIndicator : Module(
             val type = BuiltInRegistries.ENTITY_TYPE.getKey(getType()).path
             if (!type.contains("arrow")) return@onReceive
             val pos = Vec3(getX(), getY(), getZ())
+            val vel = getMovement()
+            val owner = getData()
             mc.execute {
-                val shot = lastShot ?: return@execute
                 val player = mc.player ?: return@execute
+                val s = lbShot
+                if (s != null && clientTick - s.tick in 0..14 && pos.distanceToSqr(player.eyePosition) <= 4.0 * 4.0 && !otherPlayersArrow(owner)) {
+                    lbArrows[id] = LbArrow(s, pos, pos, if (vel.lengthSqr() > 0.01) vel else player.lookAngle.scale(3.0))
+                    s.arrows++
+                    return@execute
+                }
+                val shot = lastShot ?: return@execute
                 if (clientTick - shot.tick !in 0..4) return@execute
                 if (pos.distanceToSqr(player.eyePosition) > 4.0 * 4.0) return@execute
                 shot.arrows++
@@ -203,10 +311,37 @@ object KuudraHitIndicator : Module(
             }
         }
 
+        // Ferocity proc sound near you while your Last Breath arrows fly or just landed = sure hit (only with a proc).
+        onReceive<ClientboundSoundPacket> {
+            val name = getSound().value().location().path
+            val pitch = getPitch()
+            if (name != "entity.iron_golem.attack" && !(name == "entity.zombie.break_wooden_door" && pitch in 1.3f..1.36f)) return@onReceive
+            val pos = Vec3(getX(), getY(), getZ())
+            mc.execute {
+                val s = lbShot ?: return@execute
+                val player = mc.player ?: return@execute
+                if (s.fero != null || s.logged || !lastBreath || !LocationUtils.isCurrentArea(Island.Kuudra)) return@execute
+                val flying = lbArrows.values.any { it.shot === s }
+                if (!flying && clientTick - s.lastRemoveTick > FERO_WINDOW) return@execute
+                val dist = pos.distanceTo(player.position())
+                if (dist > FERO_RANGE) return@execute
+                s.fero = String.format(Locale.ROOT, "{\"sound\":\"%s\",\"dist\":%.2f,\"ticks\":%d,\"flying\":%b}", name, dist, clientTick - s.tick, flying)
+                if (!s.hit) { s.hit = true; lastBreathHit() }
+            }
+        }
+
         onReceive<ClientboundRemoveEntitiesPacket> {
             val ids = entityIds().toIntArray()
             mc.execute {
                 for (id in ids) {
+                    lbArrows.remove(id)?.let { a ->
+                        a.shot.lastRemoveTick = clientTick
+                        val k = kuudra ?: return@let
+                        val why = lbArrowHit(k, a)
+                        logLbArrow(k, a, why)
+                        if (why != null && a.shot.geo == null) a.shot.geo = why
+                        if (!a.shot.hit && why != null) { a.shot.hit = true; lastBreathHit() }
+                    }
                     val t = arrows.remove(id) ?: continue
                     val k = kuudra ?: continue
                     val dist = distToBox(k, t.pos)
@@ -250,6 +385,86 @@ object KuudraHitIndicator : Module(
             val poison = player.inventory.let { inv -> (0 until inv.containerSize).any { inv.getItem(it).itemId == POISON_ID } }
             lastShot = Shot(clientTick, now, poison)
         }
+    }
+
+    private fun lastBreathHit() {
+        val now = System.currentTimeMillis()
+        if (now - lbLastHitMs > lbResetAfter * 1000L) lbHits = 0
+        lbHits++
+        lbLastHitMs = now
+        val text = lbText.ifBlank { "Last Breath hit Kuudra x{n}" }.replace("{n}", lbHits.toString())
+        modMessage("§a$text")
+        // Hypixel blocks the same message twice in a row and rate-limits chat → counter keeps text unique, queued 1s apart.
+        if (lbPartyChat) { lbPartyQueue.addLast(text); sendQueuedParty() }
+    }
+
+    private fun sendQueuedParty() {
+        val now = System.currentTimeMillis()
+        if (lbPartyQueue.isEmpty() || now - lbLastPartyMs < 1000) return
+        lbLastPartyMs = now
+        sendCommand("pc ${lbPartyQueue.removeFirst()}")
+    }
+
+    /**
+     * Why a removed Last Breath arrow counts as a hit, or null = miss:
+     * - "crossed": the client's arrow flew through Kuudra's box on any tick (the remove packet comes a few ticks after the
+     *   server hit, by then the client's arrow has flown on past him: far shots were missed by the old last-position check);
+     * - "near": last position within [ARROW_MARGIN] of the box;
+     * - "predicted": flying the arrow on from its last position (drag 0.99, gravity 0.05, stops at blocks) reaches the box.
+     *   Up to ping + 3 ticks normally; up to 60 ticks when it vanished far from you (server stops sending arrows out of range).
+     */
+    private fun lbArrowHit(k: MagmaCube, a: LbArrow): String? {
+        if (a.crossed) return "crossed"
+        if (distToBox(k, a.pos) <= ARROW_MARGIN) return "near"
+        val player = mc.player ?: return null
+        val level = mc.level ?: return null
+        val box = k.boundingBox.inflate(ARROW_BOX_GROW)
+        val maxTicks = if (a.pos.distanceTo(player.eyePosition) > FAR_REMOVE) 60 else ServerUtils.averagePing / 50 + 3
+        var p = a.pos
+        var v = a.pos.subtract(a.prev).takeIf { it.lengthSqr() > 0.01 } ?: a.vel
+        repeat(maxTicks) {
+            val next = p.add(v)
+            val block = level.clip(ClipContext(p, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+            val end = if (block.type == HitResult.Type.MISS) next else block.location
+            if (box.clip(p, end).isPresent || box.contains(end)) return "predicted"
+            if (block.type != HitResult.Type.MISS) return null
+            p = next
+            v = v.scale(0.99).subtract(0.0, 0.05, 0.0)
+        }
+        return null
+    }
+
+    /** One line per removed Last Breath arrow in the Record Hitbox log (P5 Timer setting), to check far-shot detection. */
+    private fun logLbArrow(k: MagmaCube, a: LbArrow, why: String?) {
+        if (!KuudraP5Timer.recordHitbox) return
+        val player = mc.player ?: return
+        val line = String.format(Locale.ROOT,
+            "{\"t\":%d,\"lbArrow\":true,\"result\":%s,\"ticks\":%d,\"pos\":[%.2f,%.2f,%.2f],\"vel\":[%.2f,%.2f,%.2f],\"distPlayer\":%.2f,\"distBox\":%.2f,\"crossed\":%b,\"ping\":%d}",
+            System.currentTimeMillis(), if (why == null) "null" else "\"$why\"", clientTick - a.shot.tick,
+            a.pos.x, a.pos.y, a.pos.z, a.vel.x, a.vel.y, a.vel.z,
+            a.pos.distanceTo(player.eyePosition), distToBox(k, a.pos), a.crossed, ServerUtils.averagePing)
+        writeLog(line)
+    }
+
+    /** One line per Last Breath shot: what the arrow check and the fero sound each said (to tune the arrow check). */
+    private fun logLbShot(s: LbShot) {
+        if (s.logged) return
+        s.logged = true
+        writeLog(String.format(Locale.ROOT, "{\"t\":%d,\"lbShot\":true,\"arrows\":%d,\"geo\":%s,\"fero\":%s,\"counted\":%b,\"ping\":%d}",
+            System.currentTimeMillis(), s.arrows, s.geo?.let { "\"$it\"" } ?: "null", s.fero ?: "null", s.hit, ServerUtils.averagePing))
+    }
+
+    private fun writeLog(line: String) {
+        if (!KuudraP5Timer.recordHitbox) return
+        runCatching { java.io.FileWriter(java.io.File(com.feet.FeetMod.configFile, "kuudra-hitbox-log.jsonl"), Charsets.UTF_8, true).use { it.write(line + "\n") } }
+    }
+
+    /** Spawn data of an arrow = shooter's entity id (0 = unknown; 1.8 servers send id + 1). */
+    private fun otherPlayersArrow(owner: Int): Boolean {
+        val player = mc.player ?: return false
+        if (owner == 0 || owner == player.id || owner == player.id + 1) return false
+        val level = mc.level ?: return false
+        return level.getEntity(owner) is Player || level.getEntity(owner - 1) is Player
     }
 
     /** Rays across the cone from the feet; any ray reaching Kuudra's hitbox within range = hit. */

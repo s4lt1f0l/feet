@@ -32,6 +32,13 @@ object ChestRewards {
     /** Clean cost lore lines of the open button. */
     fun costLore(button: ItemStack): List<String> = button.loreString.map { it.noControlCodes.trim() }
 
+    /** Number of reward lines in the "Contents" section of an open button's / chest item's lore (0 if none). */
+    fun contentsCount(lore: List<String>): Int {
+        val start = lore.indexOfFirst { it.equals("Contents", ignoreCase = true) }
+        if (start < 0) return 0
+        return lore.drop(start + 1).takeWhile { it.isNotEmpty() && !it.equals("Cost", ignoreCase = true) }.size
+    }
+
     fun coinCost(lore: List<String>): Long =
         lore.firstNotNullOfOrNull { chestCostRegex.find(it)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull() } ?: 0L
 
@@ -119,7 +126,8 @@ object ChestRewards {
         }
 
         bookLineRegex.find(plain)?.let { m ->
-            val key = m.groupValues[1].uppercase(Locale.US).replace("'", "").replace("-", "_").replace(" ", "_")
+            val name = m.groupValues[1].uppercase(Locale.US).replace("'", "").replace("-", "_").replace(" ", "_")
+            val key = enchantRenames[name] ?: name
             val level = romanToInt(m.groupValues[2])
             val id = listOf("ENCHANTMENT_${key}_$level", "ENCHANTMENT_ULTIMATE_${key}_$level").firstOrNull { ItemPrices.exists(it) }
                 ?: return null
@@ -131,7 +139,7 @@ object ChestRewards {
             return ChestReward("SHARD_$shard", m.groupValues[2].toIntOrNull() ?: 1, plain)
         }
 
-        val (name, amount) = amountSuffixRegex.find(stripStars(plain))?.let { it.groupValues[1] to (it.groupValues[2].replace(",", "").toIntOrNull() ?: 1) } ?: (plain to 1)
+        val (name, amount) = amountSuffixRegex.find(stripStars(plain))?.let { it.groupValues[1] to (it.groupValues[2].replace(",", "").toIntOrNull() ?: 1) } ?: (stripStars(plain) to 1)
         itemReplacements[name]?.let { return ChestReward(it, amount, name) }
         val guess = name.uppercase(Locale.US).replace("'", "").replace(" -", "").replace(" ", "_")
         return if (ItemPrices.exists(guess)) ChestReward(guess, amount, name) else null
@@ -169,5 +177,14 @@ object ChestRewards {
         "Necron Dye" to "DYE_NECRON",
         "Livid Dye" to "DYE_LIVID",
         "Giant's Sword" to "GIANTS_SWORD",
+        "Dusty Travel Scroll to the Kuudra Skull" to "NETHER_FORTRESS_BOSS_TRAVEL_SCROLL",
+    )
+
+    /** Enchants renamed in game whose bazaar ids kept the old name (Kuudra "Vitality" books = old "Mana" enchants). */
+    private val enchantRenames = mapOf(
+        "VAMPIRIC_VITALITY" to "MANA_VAMPIRE",
+        "STRONG_VITALITY" to "STRONG_MANA",
+        "HARDENED_VITALITY" to "HARDENED_MANA",
+        "VIVACIOUS_VITALITY" to "FEROCIOUS_MANA",
     )
 }

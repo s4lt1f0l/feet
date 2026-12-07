@@ -143,7 +143,7 @@ abstract class Module(
         block: GuiGraphicsExtractor.(example: Boolean) -> Pair<Int, Int>
     ): HUDSetting {
         val element = HudElement(x, y, scale, !toggleable)
-        return HUDSetting(name, element, toggleable, desc, this) { example -> HudLayer.DrawnHudContent(element, example, block) }
+        return HUDSetting(name, element, toggleable, desc, this, block) { example -> HudLayer.DrawnHudContent(element, example, block) }
     }
 
     private companion object {

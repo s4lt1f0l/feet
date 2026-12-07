@@ -28,15 +28,12 @@ import com.feet.utils.skyblock.ChestRewards
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.KuudraPetLookup
 import com.feet.utils.tracker.FeetItemTracker.Companion.shortFormat
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.io.File
-import java.io.FileWriter
 
 /**
  * Per-chest profit preview (value of the contents minus the chest's cost), so you can pick which chest to open:
@@ -57,7 +54,6 @@ object CroesusProfit : Module(
     private val profitColor by ColorSetting("Profit Color", Color(60, 220, 110, 0.55f), allowAlpha = true, desc = "Slot highlight color for a profitable chest.")
     private val lossColor by ColorSetting("Loss Color", Color(230, 70, 70, 0.45f), allowAlpha = true, desc = "Slot highlight color for a chest that costs more than it gives.")
     private val keyCost by BooleanSetting("Count Key Cost", true, desc = "Subtract the Dungeon Chest Key / Kuudra Key price when the chest needs one.")
-    private val defaultKuudraKey by SelectorSetting("Default Kuudra Key", KuudraKey.INFERNAL, desc = "Kuudra Paid Chest key when neither the open button nor the GUI's info item names the tier (e.g. already opened chests).")
     private val essenceSection by SectionSetting("Crimson Essence Bonus")
     private val petFallback by SelectorSetting("Kuudra Pet", KuudraPetRarity.EPIC, desc = "Used when your profile can't be read. The best Kuudra pet in your pet menu is looked up once per session (first Kuudra chest). Rare +15%, Epic / Legendary +20% Crimson Essence from Kuudra chests.")
     private val lavaLeechLevel by NumberSetting("Lava Leech Level", 10.0, 0.0..10.0, 1.0, desc = "Lava Leech shard level: +1% Crimson Essence from Kuudra chests per level.")
@@ -131,7 +127,6 @@ object CroesusProfit : Module(
     private const val UNPLACED = -10000
     private const val EXAMPLE_SUBTITLE = "M7 · Bedrock Chest"
     private val dataSection by SectionSetting("Data")
-    private val record by BooleanSetting("Record", true, desc = "Logs chest GUI lore (and the Croesus main menu) to config/feet/croesus-chest-log.jsonl, once per GUI, for debugging.")
     private val refreshPrices by ActionSetting("Refresh Prices", desc = "Fetch bazaar prices now and re-fetch auction (Coflnet lowest BIN) prices on next use.") { ItemPrices.refresh(announce = true) }
 
     // ---------------------------------------------------------------- model
@@ -164,7 +159,6 @@ object CroesusProfit : Module(
     private const val REFRESH_FRAMES = 10
 
     private val dungeonChestRegex = Regex("^(Wood|Iron|Gold|Diamond|Emerald|Obsidian|Bedrock)(?: Chest)?$")
-    private const val CROESUS_MENU_TITLE = "Croesus"
     private val croesusRunRegex = Regex("^(Master )?(?:The )?Catacombs - (Entrance|Floor [IVX]+)$")
     private val kuudraChestRegex = Regex("^(Free|Paid) Chest$")
 
@@ -173,12 +167,12 @@ object CroesusProfit : Module(
      * (Enchanted Mycelium) + 2 Corrupted Nether Star, at bazaar prices. Infernal coins are user-given (2,328,000);
      * the other tiers are IQ's base coins (160K/320K/600K/1.2M) scaled by the same discount (x0.97), materials 2/4/16/40/80.
      */
-    enum class KuudraKey(val keyName: String, val id: String, val tierWord: String, val coins: Double, val material: Int) {
-        BASIC("Kuudra Key", "KUUDRA_TIER_KEY", "Basic", 160_000 * 0.97, 2),
-        HOT("Hot Kuudra Key", "KUUDRA_HOT_TIER_KEY", "Hot", 320_000 * 0.97, 4),
-        BURNING("Burning Kuudra Key", "KUUDRA_BURNING_TIER_KEY", "Burning", 600_000 * 0.97, 16),
-        FIERY("Fiery Kuudra Key", "KUUDRA_FIERY_TIER_KEY", "Fiery", 1_200_000 * 0.97, 40),
-        INFERNAL("Infernal Kuudra Key", "KUUDRA_INFERNAL_TIER_KEY", "Infernal", 2_328_000.0, 80);
+    enum class KuudraKey(val keyName: String, val id: String, val coins: Double, val material: Int) {
+        BASIC("Kuudra Key", "KUUDRA_TIER_KEY", 160_000 * 0.97, 2),
+        HOT("Hot Kuudra Key", "KUUDRA_HOT_TIER_KEY", 320_000 * 0.97, 4),
+        BURNING("Burning Kuudra Key", "KUUDRA_BURNING_TIER_KEY", 600_000 * 0.97, 16),
+        FIERY("Fiery Kuudra Key", "KUUDRA_FIERY_TIER_KEY", 1_200_000 * 0.97, 40),
+        INFERNAL("Infernal Kuudra Key", "KUUDRA_INFERNAL_TIER_KEY", 2_328_000.0, 80);
 
         val price: Double?
             get() {
@@ -195,7 +189,6 @@ object CroesusProfit : Module(
     private var snapshot: Snapshot? = null
     private var snapshotScreen: AbstractContainerScreen<*>? = null
     private var frames = 0
-    private var loggedScreen: AbstractContainerScreen<*>? = null
     private var priceTicks = 0
 
     init {
@@ -233,11 +226,7 @@ object CroesusProfit : Module(
             frames = 0
             snapshotScreen = container
             snapshot = build(container)
-            snapshot?.let {
-                if (loggedScreen !== container && it.chests.isNotEmpty() && it.chests.any { c -> c.items.isNotEmpty() || c.unknown.isNotEmpty() }) log(container, it)
-                checkAlert(container, it)
-            }
-            if (snapshot == null && loggedScreen !== container && container.title.string.noControlCodes.trim() == CROESUS_MENU_TITLE) logCroesusMenu(container)
+            snapshot?.let { checkAlert(container, it) }
         }
         return snapshot
     }
@@ -331,7 +320,6 @@ object CroesusProfit : Module(
             val opened = lore.any { it.contains("already opened", ignoreCase = true) || it.contains("No more chests", ignoreCase = true) }
             val keyId = when {
                 kuudra -> KuudraKey.entries.reversed().firstOrNull { k -> costLore.any { it.equals(k.keyName, ignoreCase = true) } }?.id
-                    ?: if (name == "Paid Chest") (infoItemTier(container) ?: defaultKuudraKey).id else null
                 costLore.any { it == "Dungeon Chest Key" } -> DUNGEON_KEY_ID
                 else -> null
             }
@@ -350,42 +338,14 @@ object CroesusProfit : Module(
         if (items.isEmpty() && unknown.isEmpty()) return null // contents not received yet
 
         val lore = if (button.isEmpty) emptyList() else ChestRewards.costLore(button)
-        var keyId = when {
+        // Reward slots arrive one by one: until every "Contents" line has its slot, the profit would be a false loss.
+        if (items.size + unknown.size < ChestRewards.contentsCount(lore)) return null
+        val keyId = when {
             kuudra -> KuudraKey.entries.reversed().firstOrNull { k -> lore.any { it.equals(k.keyName, ignoreCase = true) } }?.id
             lore.any { it == "Dungeon Chest Key" } -> DUNGEON_KEY_ID
             else -> null
         }
-        // Opened Paid Chests drop the "Cost" lines: tier from the GUI's info item (IQ: slot 49), else the setting.
-        if (kuudra && title == "Paid Chest" && keyId == null) keyId = (infoItemTier(container) ?: defaultKuudraKey).id
         return ChestPreview(title, buttonSlot, items, unknown, ChestRewards.coinCost(lore), keyId, opened = lore.any { it.contains("already opened", ignoreCase = true) }, kuudra = kuudra)
-    }
-
-    private val tierWordRegex = Regex("""\b(Infernal|Fiery|Burning|Hot|Basic)\b""", RegexOption.IGNORE_CASE)
-
-    /** GUI slot 49 (info item) first, then other non-reward slots (18+): a lore line with "Kuudra" + a tier word. */
-    private fun infoItemTier(container: AbstractContainerScreen<*>): KuudraKey? {
-        val slots = container.menu.slots
-        val top = (slots.size - 36).coerceAtLeast(0)
-        val order = listOf(49).filter { it < top } + (18 until top).filter { it != 49 }
-        for (i in order) {
-            val stack = slots[i].item
-            if (stack.isEmpty || isOpenButton(stack)) continue
-            for (line in stack.loreString) {
-                val plain = line.noControlCodes
-                if (!plain.contains("Kuudra", ignoreCase = true)) continue
-                val word = tierWordRegex.find(plain)?.groupValues?.get(1) ?: continue
-                return KuudraKey.entries.first { it.tierWord.equals(word, ignoreCase = true) }
-            }
-        }
-        return null
-    }
-
-    /** Info item (slot 49) lore, for the log. */
-    private fun infoLore(container: AbstractContainerScreen<*>): List<String> {
-        val slots = container.menu.slots
-        if (49 >= (slots.size - 36)) return emptyList()
-        val stack = slots[49].item
-        return if (stack.isEmpty) emptyList() else listOf(stack.hoverName.string.noControlCodes) + stack.loreString.map { it.noControlCodes }
     }
 
     private fun isOpenButton(stack: ItemStack): Boolean =
@@ -508,60 +468,5 @@ object CroesusProfit : Module(
         super.onDisable()
         snapshot = null
         snapshotScreen = null
-    }
-
-    /** Croesus main menu (all runs): logs each item's name + lore once, to learn whether chest contents show there. */
-    private fun logCroesusMenu(container: AbstractContainerScreen<*>) {
-        val slots = container.menu.slots
-        val items = JsonArray()
-        for (i in 0 until (slots.size - 36).coerceAtLeast(0)) {
-            val stack = slots[i].item
-            if (stack.isEmpty) continue
-            val id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item).path
-            if (id.endsWith("glass_pane")) continue
-            items.add(JsonObject().apply {
-                addProperty("slot", i)
-                addProperty("item", id)
-                addProperty("name", stack.hoverName.string.noControlCodes)
-                add("lore", JsonArray().apply { stack.loreString.forEach { add(it.noControlCodes) } })
-            })
-        }
-        if (items.isEmpty) return // contents not received yet
-        loggedScreen = container
-        if (!record) return
-        val obj = JsonObject().apply {
-            addProperty("type", "croesus_menu")
-            addProperty("t", System.currentTimeMillis())
-            add("items", items)
-        }
-        runCatching { FileWriter(logFile, true).use { it.write(obj.toString() + "\n") } }
-    }
-
-    private val logFile by lazy { File(FeetMod.configFile, "croesus-chest-log.jsonl") }
-
-    private fun log(container: AbstractContainerScreen<*>, snap: Snapshot) {
-        loggedScreen = container
-        if (!record) return
-        val obj = JsonObject().apply {
-            addProperty("type", snap.view.name.lowercase())
-            addProperty("t", System.currentTimeMillis())
-            addProperty("title", snap.title)
-            addProperty("sidebarArea", com.feet.utils.navigation.IslandGraphs.scoreboardArea())
-            add("info49", JsonArray().apply { infoLore(container).forEach { add(it) } })
-            add("chests", JsonArray().apply {
-                for (c in snap.chests) add(JsonObject().apply {
-                    addProperty("name", c.name)
-                    addProperty("opened", c.opened)
-                    addProperty("coinCost", c.coinCost)
-                    addProperty("key", c.keyId)
-                    addProperty("value", c.value)
-                    addProperty("profit", c.profit)
-                    add("items", JsonArray().apply { c.items.forEach { r -> add(JsonObject().apply { addProperty("id", r.id); addProperty("amount", r.amount); addProperty("name", r.name) }) } })
-                    add("unknown", JsonArray().apply { c.unknown.forEach { add(it) } })
-                    c.slot?.item?.let { stack -> add("lore", JsonArray().apply { stack.loreString.forEach { add(it.noControlCodes) } }) }
-                })
-            })
-        }
-        runCatching { FileWriter(logFile, true).use { it.write(obj.toString() + "\n") } }
     }
 }

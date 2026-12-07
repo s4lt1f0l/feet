@@ -1,6 +1,5 @@
 package com.feet.features.impl.nether
 
-import com.feet.FeetMod
 import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
 import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.clickgui.settings.impl.ColorSetting
@@ -27,10 +26,6 @@ import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.dungeon.DungeonTracking
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.EquipmentSlot
-import net.minecraft.world.entity.decoration.ArmorStand
-import com.google.gson.JsonObject
-import java.io.File
-import java.io.FileWriter
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -50,14 +45,12 @@ import net.minecraft.world.phys.Vec3
  *   Pre spots, the priority table and waypoint coordinates are from IQ (https://github.com/iqaddons/IQ, Apache-2.0:
  *   PreSpot.java, CratePriorityFeature.java, NoPreMessageParser.java, new_etherwarp_waypoints.json).
  * - Build Piles: before the build only, from the 6th supply placed until build start (6.2s later, IQ's build-start
- *   countdown), a waypoint on your starting pile at IQ's pile spot (PileConfigLoader). Pile per pre from the user's
+ *   countdown), a waypoint on your starting pile at the pile's PROGRESS armor stand (measured 12-05). Pile per pre from the user's
  *   build map (each pre builds its nearest pile). No pre known → nothing. Drawn like IQ: box + beam + label, hidden
  *   behind walls.
- * - Record Build: from the 6th supply placed, logs your position, Elle lines and every named armor stand near the
- *   ballista (pile PROGRESS stands) to config/feet/kuudra-build-log.jsonl, to measure the real pile spots.
  */
 object KuudraReminders : Module(
-    name = "Kuudra Reminders",
+    name = "Reminders",
     description = "Kuudra helpers: swap-to-Hollow reminder when supplies are done, and a line to the 2nd supply safespot IQ announces."
 ) {
     override val areas = setOf(Island.Kuudra)
@@ -76,15 +69,14 @@ object KuudraReminders : Module(
     private val secondSupplyDebug by BooleanSetting("Debug 2nd Supply", false, desc = "Prints your pre, the missing call and the destination in chat (only you see it) when the 2nd supply line is set.").withDependency { secondSupplyLine }
     private val buildPiles by BooleanSetting("Build Pile Waypoints", true, desc = "From the 6th supply placed until the build starts (6.2s), a waypoint (hidden behind walls) on your starting pile from your pre. No pre known: nothing.")
     private val startPileColor by ColorSetting("Start Pile Color", Color(85, 255, 85), desc = "Color of your starting pile.").withDependency { buildPiles }
-    private val recordBuild by BooleanSetting("Record Build", true, desc = "From the 6th supply placed, logs your position, Elle lines and the pile armor stands near the ballista to config/feet/kuudra-build-log.jsonl.")
 
     private const val BUILD_START = "Great work collecting my supplies"
     /** IQ: build starts 6200 ms after the 6th supply is placed. */
     private const val PRE_BUILD_MS = 6200L
-    /** IQ's build pile spots (PileConfigLoader), a hexagon around the ballista at (-102.5, -106.5). */
+    /** Build pile spots = the piles' PROGRESS armor stands (build log 12-05), a hexagon around the ballista. Names as IQ. */
     private enum class BuildSpot(val label: String, val x: Double, val z: Double) {
-        SHOP("Shop", -98.5, -113.5), TRIANGLE("Triangle", -94.5, -106.5), EQUALS("Equals", -106.5, -99.5),
-        SLASH("Slash", -98.5, -99.5), X_CANNON("X Cannon", -110.5, -106.5), X("X", -106.5, -113.5),
+        SHOP("Shop", -98.0, -112.928), TRIANGLE("Triangle", -94.0, -106.0), EQUALS("Equals", -106.0, -99.072),
+        SLASH("Slash", -98.0, -99.072), X_CANNON("X Cannon", -110.0, -106.0), X("X", -106.0, -112.928),
     }
     /** IQ pile spot height. */
     private const val PILE_Y = 78.4
@@ -181,57 +173,6 @@ object KuudraReminders : Module(
         Pre.EQUALS -> BuildSpot.SLASH; Pre.TRIANGLE -> BuildSpot.SHOP; Pre.SLASH -> BuildSpot.EQUALS; Pre.X -> BuildSpot.X
     }
 
-    private val buildLog = File(FeetMod.configFile, "kuudra-build-log.jsonl")
-    /** Build log window end (ms), 0 = off. */
-    private var buildLogUntil = 0L
-    /** Last logged "name|x|y|z" per armor stand id. */
-    private val loggedStands = mutableMapOf<Int, String>()
-    /** Ballista center (IQ). Stands within this horizontal range are logged. */
-    private val BALLISTA = Vec3(-102.5, 78.0, -106.5)
-    private const val STAND_RANGE = 20.0
-    private const val BUILD_LOG_MS = 180_000L
-
-    private fun startBuildLog(trigger: String) {
-        if (!recordBuild || buildLogUntil != 0L) return
-        buildLogUntil = System.currentTimeMillis() + BUILD_LOG_MS
-        loggedStands.clear()
-        val pos = mc.player?.position()
-        logBuild("start") {
-            addProperty("trigger", trigger); addProperty("pre", (buildPre ?: pre)?.name)
-            addProperty("pile", (buildPre ?: pre)?.let { startPile(it).label })
-            if (pos != null) { addProperty("x", r(pos.x)); addProperty("y", r(pos.y)); addProperty("z", r(pos.z)) }
-        }
-    }
-
-    private fun logStands() {
-        val level = mc.level ?: return
-        val seen = mutableSetOf<Int>()
-        for (e in level.entitiesForRendering()) {
-            if (e !is ArmorStand) continue
-            val name = e.customName?.string ?: continue
-            if (Math.hypot(e.x - BALLISTA.x, e.z - BALLISTA.z) > STAND_RANGE) continue
-            seen += e.id
-            val key = "$name|${r1(e.x)}|${r1(e.y)}|${r1(e.z)}"
-            if (loggedStands.put(e.id, key) == key) continue
-            val nearest = BuildSpot.entries.minBy { Math.hypot(e.x - it.x, e.z - it.z) }
-            logBuild("stand") {
-                addProperty("id", e.id); addProperty("name", name)
-                addProperty("x", r(e.x)); addProperty("y", r(e.y)); addProperty("z", r(e.z))
-                addProperty("iqPile", nearest.label); addProperty("iqDist", r(Math.hypot(e.x - nearest.x, e.z - nearest.z)))
-            }
-        }
-        val gone = loggedStands.keys - seen
-        for (id in gone) { loggedStands.remove(id); logBuild("stand_gone") { addProperty("id", id) } }
-    }
-
-    private inline fun logBuild(type: String, build: JsonObject.() -> Unit) {
-        val obj = JsonObject().apply { addProperty("type", type); addProperty("t", System.currentTimeMillis()); build() }
-        runCatching { FileWriter(buildLog, Charsets.UTF_8, true).use { it.write(obj.toString() + "\n") } }
-    }
-
-    private fun r(d: Double) = Math.round(d * 1000) / 1000.0
-    private fun r1(d: Double) = Math.round(d * 10) / 10.0
-
     private fun resetSupplies() {
         inSupplies = false; pre = null; missing = null; dispatched = null; target = null; calledPiles.clear()
     }
@@ -246,7 +187,6 @@ object KuudraReminders : Module(
         on<LevelEvent.Load> {
             remindedThisRun = false; resetSupplies()
             buildPre = null; preBuildUntil = 0L
-            buildLogUntil = 0L; loggedStands.clear()
         }
 
         on<MessageEvent.Chat> {
@@ -266,12 +206,9 @@ object KuudraReminders : Module(
             }
             if (SUPPLIES_DONE.containsMatchIn(message)) {
                 buildPre = pre; preBuildUntil = System.currentTimeMillis() + PRE_BUILD_MS
-                startBuildLog("6/6")
                 remindHollow(); return@on
             }
             if (!message.startsWith("[NPC] Elle")) return@on
-            if (message.contains(BUILD_START)) startBuildLog("elle")
-            if (System.currentTimeMillis() < buildLogUntil) logBuild("elle") { addProperty("msg", message) }
             if (message.contains(SUPPLY_START)) { resetSupplies(); inSupplies = true; return@on }
             if (!message.contains(BUILD_START)) return@on
             resetSupplies() // supplies are done
@@ -280,7 +217,6 @@ object KuudraReminders : Module(
 
         on<TickEvent.End> {
             val player = mc.player ?: return@on
-            if (System.currentTimeMillis() < buildLogUntil) logStands()
             if (inSupplies) {
                 // first pre spot you stand in locks (like IQ)
                 if (pre == null) pre = Pre.entries.firstOrNull { player.position().distanceToSqr(it.center) < it.radius * it.radius }
@@ -303,7 +239,9 @@ object KuudraReminders : Module(
             if (!buildPiles || System.currentTimeMillis() >= preBuildUntil) return@on
             val spot = startPile(buildPre ?: return@on)
             val pos = BlockPos.containing(spot.x, PILE_Y, spot.z)
-            drawStyledBox(AABB(pos), startPileColor, BoxStyle.FILLED_OUTLINE, depth = true)
+            // box centered on the stand (stands sit on block edges)
+            val box = AABB(spot.x - 0.5, pos.y.toDouble(), spot.z - 0.5, spot.x + 0.5, pos.y + 1.0, spot.z + 0.5)
+            drawStyledBox(box, startPileColor, BoxStyle.FILLED_OUTLINE, depth = true)
             drawBeaconBeam(pos, startPileColor)
             drawText("§lBuild Here", Vec3(spot.x, PILE_Y + 2.0, spot.z), 2f, true)
         }

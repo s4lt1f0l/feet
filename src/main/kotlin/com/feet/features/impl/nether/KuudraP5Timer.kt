@@ -10,6 +10,20 @@ import com.feet.events.RenderExtractEvent
 import com.feet.events.TickEvent
 import com.feet.events.core.on
 import com.feet.events.core.onReceive
+import com.feet.events.core.onSend
+import com.feet.FeetMod
+import com.feet.utils.itemId
+import com.google.gson.JsonObject
+import java.io.File
+import java.io.FileWriter
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.network.protocol.game.ServerboundAttackPacket
+import net.minecraft.network.protocol.game.ServerboundPunchPacket
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
 import com.feet.features.Module
 import com.feet.utils.Color
 import com.feet.utils.render.drawTracer
@@ -51,7 +65,7 @@ import java.util.concurrent.ConcurrentHashMap
  * lair teleport reach you equally late, so no ping offset is needed for the moment you see the teleport.
  */
 object KuudraP5Timer : Module(
-    name = "Kuudra P5 Timer",
+    name = "P5 Timer",
     description = "Title countdown until you're teleported into Kuudra's lair (P5). Times from your drop teleport, with fallbacks."
 ) {
 
@@ -75,6 +89,7 @@ object KuudraP5Timer : Module(
     private val dangerSound by BooleanSetting("Danger Sound", true, desc = "Plays a sound when the ground below you becomes a warning block (you step onto one, or one appears under you).")
     private val loggingSection by SectionSetting("Logging")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
+    val recordHitbox by BooleanSetting("Record Hitbox", true, desc = "Logs to config/feet/kuudra-hitbox-log.jsonl: in P5, arrow hit sounds near Kuudra (where arrows really hit him); in any phase, each Last Breath arrow and shot (arrow check vs ferocity sound).")
 
     private const val THRESHOLD = 0.2501f
     private const val CANCEL_BELOW = 0.249f
@@ -123,6 +138,12 @@ object KuudraP5Timer : Module(
     /** Lair warning blocks: packed BlockPos → (phase index, server tick the block got that color). Netty thread writes. */
     private val dangerBlocks = ConcurrentHashMap<Long, Pair<Int, Long>>()
     private var wasInDanger = false
+
+    // ---- Record Hitbox ----
+    private val hitboxLog = File(FeetMod.configFile, "kuudra-hitbox-log.jsonl")
+    private var lastAttackTick = -1000L
+    private var lastAttackId = -1
+    private var lastSwingTick = -1000L
 
     init {
         on<TickEvent.Server> {
@@ -200,6 +221,22 @@ object KuudraP5Timer : Module(
             val end = r.endClientTick
             if (end != null && clientTick >= end) finish(r, "done")
             else if (now - r.anchorMs > 20_000) finish(r, "timeout")
+        }
+
+        onSend<ServerboundAttackPacket> {
+            val id = entityId()
+            mc.execute { lastAttackTick = clientTick; lastAttackId = id }
+        }
+        onSend<ServerboundPunchPacket> { mc.execute { lastSwingTick = clientTick } }
+        onReceive<ClientboundSoundPacket> {
+            val name = getSound().value().location().toString()
+            val pos = Vec3(getX(), getY(), getZ()); val vol = getVolume(); val pitch = getPitch()
+            mc.execute { logSound(name, pos, null, vol, pitch) }
+        }
+        onReceive<ClientboundSoundEntityPacket> {
+            val name = getSound().value().location().toString()
+            val id = getId(); val vol = getVolume(); val pitch = getPitch()
+            mc.execute { logSound(name, mc.level?.getEntity(id)?.position(), id, vol, pitch) }
         }
 
         on<RenderExtractEvent> {
@@ -307,6 +344,53 @@ object KuudraP5Timer : Module(
         val ticks = dangerTicksLeft() ?: return null
         return "§cDANGER §f${String.format(Locale.US, "%.1f", ticks / 20.0)}s"
     }
+
+    /** One line per sound heard in P5: the sound, you, your crosshair, your last attack/swing, Kuudra's box. */
+    private fun logSound(name: String, pos: Vec3?, entityId: Int?, vol: Float, pitch: Float) {
+        if (!recordHitbox || !inLair || !LocationUtils.isCurrentArea(Island.Kuudra)) return
+        val player = mc.player ?: return
+        if (kuudra?.isRemoved != false) kuudra = findKuudra()
+        val k = kuudra
+        // Only arrow hits within 12 blocks of Kuudra's center (where arrows really hit him); everything else was noise.
+        if (name != "minecraft:entity.arrow.hit" || k == null || pos == null) return
+        if (Math.hypot(pos.x - k.x, pos.z - k.z) > 12.0 || pos.y < k.y - 3 || pos.y > k.y + 19) return
+        val obj = JsonObject().apply {
+            addProperty("t", System.currentTimeMillis()); addProperty("tick", clientTick)
+            addProperty("sound", name); addProperty("vol", vol); addProperty("pitch", pitch)
+            if (entityId != null) { addProperty("soundEntity", entityId); addProperty("soundIsPlayer", entityId == player.id); addProperty("soundIsKuudra", entityId == k?.id) }
+            if (pos != null) { add("soundPos", vec(pos)); addProperty("soundDist", r(pos.distanceTo(player.eyePosition))) }
+            add("eye", vec(player.eyePosition)); add("look", vec(player.lookAngle))
+            addProperty("yaw", r(player.yRot.toDouble())); addProperty("pitchView", r(player.xRot.toDouble()))
+            addProperty("held", player.mainHandItem.itemId)
+            addProperty("sinceAttack", clientTick - lastAttackTick); addProperty("attackId", lastAttackId)
+            addProperty("attackIsKuudra", k != null && lastAttackId == k.id)
+            addProperty("sinceSwing", clientTick - lastSwingTick)
+            when (val hr = mc.hitResult) {
+                is EntityHitResult -> add("crosshair", JsonObject().apply {
+                    val e = hr.entity
+                    addProperty("kind", "entity"); addProperty("id", e.id); addProperty("isKuudra", e.id == k?.id)
+                    addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.type).path)
+                    add("box", box(e.boundingBox)); add("at", vec(hr.location)); addProperty("dist", r(hr.location.distanceTo(player.eyePosition)))
+                })
+                is BlockHitResult -> add("crosshair", JsonObject().apply {
+                    addProperty("kind", hr.type.name); addProperty("block", BuiltInRegistries.BLOCK.getKey(player.level().getBlockState(hr.blockPos).block).path)
+                    add("at", vec(hr.location)); addProperty("dist", r(hr.location.distanceTo(player.eyePosition)))
+                })
+                else -> {}
+            }
+            if (k != null) {
+                add("kuudra", JsonObject().apply {
+                    addProperty("id", k.id); add("pos", vec(k.position())); add("box", box(k.boundingBox))
+                    addProperty("eyeToBox", r(Math.sqrt(k.boundingBox.distanceToSqr(player.eyePosition))))
+                })
+            }
+        }
+        runCatching { FileWriter(hitboxLog, Charsets.UTF_8, true).use { it.write(obj.toString() + "\n") } }
+    }
+
+    private fun vec(v: Vec3) = JsonObject().apply { addProperty("x", r(v.x)); addProperty("y", r(v.y)); addProperty("z", r(v.z)) }
+    private fun box(b: AABB) = JsonObject().apply { add("min", vec(Vec3(b.minX, b.minY, b.minZ))); add("max", vec(Vec3(b.maxX, b.maxY, b.maxZ))) }
+    private fun r(d: Double) = Math.round(d * 1000) / 1000.0
 
     private fun findKuudra(): MagmaCube? = mc.level?.entitiesForRendering()?.firstOrNull {
         it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0

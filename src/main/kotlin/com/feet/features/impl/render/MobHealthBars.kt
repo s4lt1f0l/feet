@@ -8,6 +8,15 @@ import com.feet.events.LevelEvent
 import com.feet.events.RenderExtractEvent
 import com.feet.events.TickEvent
 import com.feet.events.core.on
+import com.feet.events.core.onSend
+import com.feet.FeetMod
+import com.feet.utils.itemId
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import java.io.File
+import java.io.FileWriter
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import com.feet.features.Module
 import com.feet.utils.Colors
 import com.feet.utils.render.BillboardRect
@@ -32,12 +41,10 @@ object MobHealthBars : Module(
     private val scale by NumberSetting("Scale", 1.0, 0.25..3.0, 0.05, desc = "Size of the bar and text.")
     private val heightOffset by NumberSetting("Height Offset", 0.3, -1.0..2.0, 0.05, desc = "Extra height above the mob (or its SkyBlock nametag).", unit = " blocks")
     private val showNumbers by BooleanSetting("Show Numbers", true, desc = "Shows current/max HP above the bar.")
-    private val showInvisible by BooleanSetting("Show Invisible", false, desc = "Also draws bars on invisible mobs that have no HP nametag.")
     private val indicatorSection by SectionSetting("Indicators")
-    private val twilightIndicator by BooleanSetting("Twilight Indicator", true, desc = "Recolors the bar when Twilight Arrow Poison (ᛤ) is on the mob.")
-    private val shurikenIndicator by BooleanSetting("Shuriken Indicator", true, desc = "Recolors the bar when Extremely Real Shuriken (✯) is on the mob.")
     private val showEffectGlyphs by BooleanSetting("Show Effect Glyphs", true, desc = "Appends ᛤ / ✯ after the HP text when the effect is active.")
     private val twilightColor by ColorSetting("Twilight Color", Colors.MINECRAFT_DARK_PURPLE, desc = "Bar color while Twilight Arrow Poison is active.")
+    private val recordNametags by BooleanSetting("Record Nametags", true, desc = "Debug: logs every changed armor stand nametag near you (text + colors) and your Shuriken throws to config/feet/nametag-log.jsonl, to find how Hypixel marks Shuriken hits.")
     private val shurikenColor by ColorSetting("Shuriken Color", Colors.MINECRAFT_AQUA, desc = "Bar color while Extremely Real Shuriken is active.")
     private val bothColor by ColorSetting("Both Color", Colors.MINECRAFT_BLUE, desc = "Bar color while both Twilight and Shuriken are active.")
 
@@ -60,9 +67,54 @@ object MobHealthBars : Module(
     private val hpRegex = Regex("""([\d.,]+[kKmMbB]?)(?:/([\d.,]+[kKmMbB]?))?❤""")
     private val formatCodes = Regex("§.")
 
+    // ---- Record Nametags ----
+    private val nametagLog = File(FeetMod.configFile, "nametag-log.jsonl")
+    /** stand id -> last logged name */
+    private val loggedNames = HashMap<Int, String>()
+
+    private fun logLine(obj: JsonObject) {
+        obj.addProperty("t", System.currentTimeMillis())
+        runCatching { FileWriter(nametagLog, Charsets.UTF_8, true).use { it.write(obj.toString() + "\n") } }
+    }
+
+    /** Text segments with their resolved color (hex) and the raw string, so glyph + color can be read back. */
+    private fun segments(name: Component): JsonArray {
+        val out = JsonArray()
+        name.visit(FormattedText.StyledContentConsumer<Unit> { style, seg ->
+            out.add(JsonObject().apply {
+                addProperty("text", seg)
+                style.color?.let { addProperty("color", String.format(Locale.ROOT, "%06X", it.value)) }
+                if (style.isBold) addProperty("bold", true)
+                style.font?.let { addProperty("font", it.toString()) }
+            })
+            Optional.empty()
+        }, Style.EMPTY)
+        return out
+    }
+
+    private fun logStand(stand: ArmorStand, name: Component, mobs: List<LivingEntity>) {
+        val text = name.string
+        if (loggedNames.put(stand.id, text) == text) return
+        val mob = nearestMob(stand, mobs)?.first
+        logLine(JsonObject().apply {
+            addProperty("type", "nametag"); addProperty("stand", stand.id); addProperty("name", text)
+            add("segments", segments(name))
+            addProperty("x", stand.x); addProperty("y", stand.y); addProperty("z", stand.z)
+            if (mob != null) { addProperty("mob", mob.id); addProperty("mobType", BuiltInRegistries.ENTITY_TYPE.getKey(mob.type).path) }
+            addProperty("flags", effectFlags(name))
+        })
+    }
+
     init {
+        onSend<ServerboundUseItemPacket> {
+            mc.execute {
+                if (!recordNametags) return@execute
+                val id = mc.player?.mainHandItem?.itemId ?: return@execute
+                if (id.contains("SHURIKEN")) logLine(JsonObject().apply { addProperty("type", "use"); addProperty("item", id) })
+            }
+        }
         on<TickEvent.End> { scanNametags() }
-        on<LevelEvent.Load> { maxSeen.clear(); nametagHp = emptyMap(); effects = emptyMap() }
+        on<LevelEvent.Load> { maxSeen.clear(); nametagHp = emptyMap(); effects = emptyMap(); loggedNames.clear() }
 
         on<RenderExtractEvent> {
             val level = mc.level ?: return@on
@@ -76,7 +128,7 @@ object MobHealthBars : Module(
                 if (entity.distanceToSqr(player) > rangeSq) continue
 
                 val tag = nametagHp[entity.id]
-                if (tag == null && entity.isInvisible && !showInvisible) continue
+                if (tag == null && entity.isInvisible) continue // invisible mobs without an HP nametag: no bar
 
                 val current = tag?.current ?: entity.health.toDouble()
                 val max = tag?.max ?: entity.maxHealth.toDouble()
@@ -89,9 +141,7 @@ object MobHealthBars : Module(
                 val top = tag?.standTop?.let { maxOf(mobTop, it + (pos.y - entity.y)) } ?: mobTop
                 val anchor = pos.add(0.0, top - pos.y + heightOffset, 0.0)
 
-                var flags = effects[entity.id] ?: 0
-                if (!twilightIndicator) flags = flags and TWILIGHT.inv()
-                if (!shurikenIndicator) flags = flags and SHURIKEN.inv()
+                val flags = effects[entity.id] ?: 0
 
                 drawBar(anchor, pct, flags, barText(current, max, flags))
             }
@@ -165,6 +215,13 @@ object MobHealthBars : Module(
                 val flags = effectFlags(component)
                 if ('❤' in name || flags != 0) stands.add(Triple(e, name.replace(formatCodes, ""), flags))
             } else if (e is LivingEntity && e !is Player && e.isAlive) mobs.add(e)
+        }
+
+        if (recordNametags) {
+            for (e in level.entitiesForRendering()) {
+                if (e is ArmorStand && e.distanceToSqr(player) <= scanRangeSq) logStand(e, e.customName ?: continue, mobs)
+            }
+            if (loggedNames.size > 2048) loggedNames.clear()
         }
 
         val hpResult = HashMap<Int, Hp>()

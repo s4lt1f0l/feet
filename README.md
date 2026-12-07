@@ -12,10 +12,10 @@ Open the Click GUI with Right Shift or `/feet`; `/feet edithud` opens the HUD ed
 - **Route Guide**: walks you through each room's waypoints as a numbered route.
 
 **Kuudra**
-- **Kuudra P5 Timer**: countdown until the lair teleport, a tracer to Kuudra during P5, and a TNT fuse timer for the
+- **P5 Timer**: countdown until the lair teleport, a tracer to Kuudra during P5, and a TNT fuse timer for the
   TNT below you.
-- **Kuudra Hit Indicator**: timers for your Ice Spray freeze and Twilight Arrow Poison hits.
-- **Kuudra Reminders**: swap-to-Hollow reminder when supplies are done, line to the 2nd supply safespot.
+- **Hit Indicator**: timers for your Ice Spray freeze and Twilight Arrow Poison hits, Last Breath hit messages.
+- **Reminders**: swap-to-Hollow reminder when supplies are done, line to the 2nd supply safespot.
 
 **SkyBlock**
 - **Croesus Profit**: profit of each dungeon / Kuudra reward chest before you open it, with a big-profit alert.
