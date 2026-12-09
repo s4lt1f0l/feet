@@ -24,12 +24,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   the base item at any star count. Until the request answers, [price] returns null (shown as "?").
  * - Known item ids (Hypixel items resource) decide which guessed ids exist, so guesses never hit Coflnet.
  * - Pets: [petPrice] = Coflnet lowest BIN for one pet type + rarity at an exact level (Rarity / PetLevel filters).
+ * - [lowestBin]: bulk lowest BIN of every auction item (lb.tricked.pro, one request), fetched with the bazaar.
+ * - [accessories]: every ACCESSORY in the Hypixel items resource (tier, obtainment text, soulbound).
  */
 object ItemPrices {
 
     private const val BAZAAR_URL = "https://api.hypixel.net/v2/skyblock/bazaar"
     private const val ITEMS_URL = "https://api.hypixel.net/v2/resources/skyblock/items"
     private const val COFLNET_BIN_URL = "https://sky.coflnet.com/api/item/price/%s/bin"
+    private const val LOWEST_BINS_URL = "https://lb.tricked.pro/lowestbins"
     private const val COFLNET_PET_URL = "https://sky.coflnet.com/api/item/price/PET_%s/bin?Rarity=%s&PetLevel=%d"
     private const val REFRESH_MS = 10 * 60 * 1000L
     private const val AUCTION_TTL_MS = 5 * 60 * 1000L
@@ -39,6 +42,13 @@ object ItemPrices {
     /** Bazaar top of book: id → (highest buy order, lowest sell order). 0 = no orders. */
     @Volatile private var orders: Map<String, Pair<Double, Double>> = emptyMap()
     @Volatile private var itemIds: Set<String> = emptySet()
+    @Volatile private var lowestBins: Map<String, Double> = emptyMap()
+
+    /** One accessory from the Hypixel items resource. [tier] null in the resource = COMMON. */
+    class AccessoryInfo(val id: String, val name: String, val tier: String, val obtainment: String, val soulbound: Boolean, val canRecomb: Boolean)
+
+    @Volatile var accessories: Map<String, AccessoryInfo> = emptyMap()
+        private set
     @Volatile var lastUpdate = 0L
         private set
 
@@ -59,6 +69,9 @@ object ItemPrices {
     fun price(id: String): Double? = bazaar[id] ?: auctionPrice(id)
 
     fun isBazaarItem(id: String): Boolean = id in bazaar
+
+    /** Bulk lowest BIN (no per-item request); null if nothing listed or not loaded. */
+    fun lowestBin(id: String): Double? = lowestBins[id]
 
     /** (highest buy order, lowest sell order) for a bazaar [id], null if not on the bazaar. 0 = no such orders. */
     fun bazaarOrders(id: String): Pair<Double, Double>? = orders[id]
@@ -105,12 +118,18 @@ object ItemPrices {
         if (System.currentTimeMillis() - lastUpdate > REFRESH_MS) refresh()
     }
 
+    /** Re-fetches bazaar prices when the last fetch is older than [maxAgeMs]. */
+    fun refreshIfOlderThan(maxAgeMs: Long) {
+        if (System.currentTimeMillis() - lastUpdate > maxAgeMs) refresh()
+    }
+
     fun refresh(announce: Boolean = false) {
         if (!busy.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
             try {
                 val bz = runCatching { fetchBazaar() }.onFailure { logger.error("Failed to fetch bazaar prices", it) }.getOrNull()
                 if (bz != null) { bazaar = bz.first; orders = bz.second }
+                runCatching { fetchLowestBins() }.onFailure { logger.warn("Failed to fetch lowest BINs: ${it.message}") }.getOrNull()?.let { lowestBins = it }
                 if (itemIds.isEmpty()) runCatching { fetchItemIds() }.onFailure { logger.error("Failed to fetch item list", it) }.getOrNull()?.let { itemIds = it }
                 if (announce) auction.clear()
                 lastUpdate = System.currentTimeMillis()
@@ -153,8 +172,23 @@ object ItemPrices {
         return out to book
     }
 
+    private fun fetchLowestBins(): Map<String, Double> =
+        JsonParser.parseString(get(LOWEST_BINS_URL)).asJsonObject.entrySet()
+            .mapNotNull { (id, v) -> v.asDouble.takeIf { it > 0 }?.let { id to it } }.toMap()
+
     private fun fetchItemIds(): Set<String> {
         val items = JsonParser.parseString(get(ITEMS_URL)).asJsonObject.getAsJsonArray("items") ?: error("No items in response")
+        val acc = HashMap<String, AccessoryInfo>()
+        for (el in items) {
+            val o = el as? JsonObject ?: continue
+            if (o.get("category")?.asString != "ACCESSORY") continue
+            val id = o.get("id")?.asString ?: continue
+            acc[id] = AccessoryInfo(
+                id, o.get("name")?.asString ?: id, o.get("tier")?.asString ?: "COMMON", o.get("obtainment")?.asString.orEmpty(),
+                o.get("soulbound") != null, o.get("can_recombobulate")?.asBoolean ?: true,
+            )
+        }
+        accessories = acc
         return items.mapNotNullTo(HashSet(items.size() * 2)) { (it as? JsonObject)?.get("id")?.asString }
     }
 }

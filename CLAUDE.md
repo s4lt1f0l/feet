@@ -12,6 +12,15 @@ Feet — client-side Fabric mod, Kotlin + Java mixins. Stripped-down base (forke
 - Run dev client: `./gradlew runClient` (DevAuth enabled, account `main`; mixin debug export on)
 - No test suite exists. Verify changes by compiling (`./gradlew compileKotlin compileJava`) and running the client.
 
+## Versioning
+
+`mod_version` in `gradle.properties`, format `MAJOR.MINOR.PATCH` (currently `0.x`):
+
+- **PATCH +1**: every installed build (fix, tweak, new setting).
+- **MINOR +1, PATCH → 0**: new module, module merged/renamed, GUI/HUD rework, or config migration (`ModuleConfig.RENAMED` / changed setting keys) — a downgrade past it may lose settings.
+- **MAJOR → 1.0**: once the core modules are tested in game; after that, MAJOR +1 only when saved configs break.
+- Commit message: `Feet X.Y.Z: feature, feature, fix`.
+
 Toolchain targets Java 25 (Kotlin `jvmTarget = JVM_25`, mixin `compatibilityLevel: JAVA_25`). Kotlin compiles with `-Xlambdas=class`, required by Commodore (command DSL) — don't remove.
 
 **JDK setup (Windows):** builds need a full JDK 25 (javac) — no toolchain auto-download is configured, so Gradle fails with "Cannot find a Java installation ... languageVersion=25" if none is installed. Machine `JAVA_HOME` = `C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot\` (Temurin 25.0.5.8). If that folder is missing, reinstall it to the same path with `winget install --id EclipseAdoptium.Temurin.25.JDK --version 25.0.5.8 -e --silent --force` (`--force` needed: winget may still think it's installed). Prism's bundled Java 25 is a JRE only — fine for `compileKotlin`, not `compileJava`/`build`. Other JDKs (21) live in `~/.jdks`.

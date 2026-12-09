@@ -27,6 +27,8 @@ class NeuItem(
     val legacyItemId: String,
     val damage: Int,
     val nbt: String,
+    /** Wiki page from the item's "info" list (infoType WIKI_URL), null if none. */
+    val wikiUrl: String? = null,
 )
 
 data class Ingredient(val id: String, val count: Double) {
@@ -88,6 +90,12 @@ object NeuRepo {
     @Volatile var sorted: List<NeuItem> = emptyList(); private set
     @Volatile var recipesFor: Map<String, List<NeuRecipe>> = emptyMap(); private set
     @Volatile var usagesOf: Map<String, List<NeuRecipe>> = emptyMap(); private set
+    /** constants/misc.json talisman_upgrades: accessory id → ids of its higher tiers. */
+    @Volatile var talismanUpgrades: Map<String, List<String>> = emptyMap(); private set
+    /** constants/misc.json ignored_talisman: accessories that give no Magical Power. */
+    @Volatile var ignoredTalismans: Set<String> = emptySet(); private set
+    /** constants/animatedskulls.json skins: skull variant key (e.g. BLAZING_CRIMSON_RED) → frames. */
+    @Volatile var animatedSkulls: Map<String, AnimatedSkull> = emptyMap(); private set
     @Volatile var status = "not loaded"; private set
     private var started = false
     private var lastFailure = 0L
@@ -149,9 +157,26 @@ object NeuRepo {
     private fun parse() {
         val newItems = HashMap<String, NeuItem>()
         val recipes = ArrayList<NeuRecipe>()
+        var upgrades: Map<String, List<String>> = emptyMap()
+        var ignored: Set<String> = emptySet()
+        var skulls: Map<String, AnimatedSkull> = emptyMap()
         ZipFile(zipFile).use { zip ->
             for (entry in zip.entries()) {
                 val name = entry.name
+                if (name.endsWith("/constants/misc.json")) runCatching {
+                    val misc = zip.getInputStream(entry).reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject }
+                    upgrades = misc.getAsJsonObject("talisman_upgrades")?.entrySet()?.associate { (k, v) -> k to v.asJsonArray.map { it.asString } }.orEmpty()
+                    ignored = misc.getAsJsonArray("ignored_talisman")?.map { it.asString }?.toSet().orEmpty()
+                }
+                if (name.endsWith("/constants/animatedskulls.json")) runCatching {
+                    val o = zip.getInputStream(entry).reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject }
+                    skulls = o.getAsJsonObject("skins")?.entrySet()?.mapNotNull { (k, v) ->
+                        val s = v.asJsonObject
+                        // "uuid:base64" per frame; only the texture part is needed.
+                        val frames = s.getAsJsonArray("textures")?.map { it.asString.substringAfter(':') }.orEmpty()
+                        if (frames.isEmpty()) null else k to AnimatedSkull(frames, s["ticks"]?.asInt?.coerceAtLeast(1) ?: 1)
+                    }?.toMap().orEmpty()
+                }
                 if (entry.isDirectory || !name.endsWith(".json") || !name.substringBeforeLast('/').endsWith("/items")) continue
                 val json = runCatching { zip.getInputStream(entry).reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject } }.getOrNull() ?: continue
                 val item = runCatching { readItem(json) }.getOrNull() ?: continue
@@ -171,6 +196,9 @@ object NeuRepo {
             sorted = sortedItems
             recipesFor = forIndex
             usagesOf = useIndex
+            talismanUpgrades = upgrades
+            ignoredTalismans = ignored
+            animatedSkulls = skulls
             NeuStacks.clear()
             ItemSearch.clearCache()
         }
@@ -183,6 +211,7 @@ object NeuRepo {
         legacyItemId = o["itemid"]?.asString ?: "minecraft:stone",
         damage = o["damage"]?.asInt ?: 0,
         nbt = o["nbttag"]?.asString.orEmpty(),
+        wikiUrl = o.getAsJsonArray("info")?.takeIf { o["infoType"]?.asString == "WIKI_URL" }?.firstOrNull()?.asString,
     )
 
     private fun readRecipes(id: String, o: JsonObject, out: MutableList<NeuRecipe>) {
@@ -224,4 +253,9 @@ object NeuRepo {
         val outId = r["overrideOutputId"]?.takeIf { !it.isJsonNull }?.asString ?: id
         return NeuRecipe.Crafting(grid, Ingredient(outId, r["count"]?.asDouble ?: 1.0))
     }
+}
+
+/** One skull variant: texture per frame, [ticks] game ticks per frame. */
+class AnimatedSkull(val frames: List<String>, val ticks: Int) {
+    fun frame(): String = frames[((System.currentTimeMillis() / (ticks * 50L)) % frames.size).toInt()]
 }

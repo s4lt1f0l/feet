@@ -45,7 +45,8 @@ object DyePreview : Module(
 
     val stayMode get() = mode == Mode.STAY
 
-    class Choice(val dye: String? = null, val skin: String? = null) {
+    /** [variant]: animatedskulls.json key of a swappable skin look; null = the skin's default look. */
+    class Choice(val dye: String? = null, val skin: String? = null, val variant: String? = null) {
         val isEmpty get() = dye == null && skin == null
     }
 
@@ -93,7 +94,9 @@ object DyePreview : Module(
         val anyNames = HashSet<String>()
         val list = items.values.mapNotNull { item ->
             val lore = item.lore.joinToString(" ").replace(Regex("§."), "")
-            val target = Regex("This skin can be applied to ([^.]*)").find(lore)?.groupValues?.get(1) ?: return@mapNotNull null
+            // Mutated Helianthus says "This helmet skin can be applied to all tiers of the Helianthus Helmet upgrade line".
+            val target = Regex("This (?:helmet )?skin can be applied to ([^.]*)").find(lore)?.groupValues?.get(1)
+                ?.replace("all tiers of the ", "any tier of ")?.replace(" upgrade line", "") ?: return@mapNotNull null
             if (item.id.startsWith("PET_SKIN") || Regex("Backpack|Power Orb|Umberella").containsMatchIn(target)) return@mapNotNull null
             // e.g. "any tier of Crimson Helmet, Aurora Helmet, and Hollow Helmet", "Bonzo's Mask and ✪ Bonzo's Mask", "Perfect Helmets"
             val text = target.substringBefore("  ").trim()
@@ -115,6 +118,35 @@ object DyePreview : Module(
     }
 
     private var helmetCache: List<Helmet> = emptyList()
+    private var variantCache: Map<String, List<String>> = emptyMap()
+    private var variantCacheFor: Map<*, *>? = null
+
+    /**
+     * Swappable looks of a skin (NEU constants/animatedskulls.json): keys equal to the skin id or starting with "<id>_".
+     * The skin id itself (when present) is its default look and comes first. Some skins (e.g. Helix Elven) aren't listed there.
+     */
+    fun variants(skin: String): List<String> {
+        val skulls = NeuRepo.animatedSkulls
+        if (variantCacheFor !== skulls) {
+            val ids = skins().map { it.id }.sortedByDescending { it.length } // longest id owns the key
+            variantCache = skulls.keys.mapNotNull { k -> ids.firstOrNull { k == it || k.startsWith(it + "_") }?.let { it to k } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (id, keys) -> keys.sortedBy { if (it == id) 0 else 1 } }
+            variantCacheFor = skulls
+        }
+        return variantCache[skin].orEmpty()
+    }
+
+    fun variantName(skin: String, key: String) = if (key == skin) "Default"
+        else key.removePrefix(skin + "_").split('_').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+
+    fun animated(key: String) = (NeuRepo.animatedSkulls[key]?.frames?.size ?: 0) > 1
+
+    /** Skin (or one of its variants) as a skull, animated when it has frames. */
+    fun skinStack(skin: String, variant: String? = null): ItemStack {
+        val anim = NeuRepo.animatedSkulls[variant ?: skin] ?: return NeuStacks.stack(skin)
+        return NeuStacks.withTexture(skin, anim.frame())
+    }
 
     /** Every helmet that has at least one skin. */
     fun helmets(): List<Helmet> { skins(); return helmetCache }
@@ -157,12 +189,24 @@ object DyePreview : Module(
         return stack
     }
 
+    /** Mixin hook: inventory slot icon. Stay on armor mode shows the saved dye / helmet skin on that exact item. */
+    @JvmStatic
+    fun icon(stack: ItemStack): ItemStack {
+        if (!enabled || !stayMode || saved.isEmpty() || stack.isEmpty) return stack
+        val c = savedFor(stack) ?: return stack
+        if (c.skin != null && NeuRepo.items[c.skin] != null) return skinStack(c.skin, c.variant)
+        val d = dye(c.dye) ?: return stack
+        if (!canDye(stack)) return stack
+        return stack.copy().apply { set(DataComponents.DYED_COLOR, DyedItemColor(d.color())) }
+    }
+
     /** Mixin hook: the head item read for skull / head-item drawing. */
     @JvmStatic
     fun head(entity: LivingEntity, stack: ItemStack): ItemStack {
-        val skin = choiceFor(entity, EquipmentSlot.HEAD, stack)?.skin ?: return stack
+        val c = choiceFor(entity, EquipmentSlot.HEAD, stack) ?: return stack
+        val skin = c.skin ?: return stack
         if (NeuRepo.items[skin] == null) return stack
-        return NeuStacks.stack(skin)
+        return skinStack(skin, c.variant)
     }
 
     fun openScreen() {
@@ -192,14 +236,14 @@ object DyePreview : Module(
             val obj = JsonParser.parseString(saveFile.readText(Charsets.UTF_8)).asJsonObject
             for ((k, v) in obj.entrySet()) {
                 val o = v.asJsonObject
-                saved[k] = Choice(o["dye"]?.asString, o["skin"]?.asString)
+                saved[k] = Choice(o["dye"]?.asString, o["skin"]?.asString, o["variant"]?.asString)
             }
         }.onFailure { FeetMod.logger.warn("Feet: could not read armor-dyes.json", it) }
     }
 
     private fun save() {
         val obj = JsonObject()
-        for ((k, c) in saved) obj.add(k, JsonObject().apply { c.dye?.let { addProperty("dye", it) }; c.skin?.let { addProperty("skin", it) } })
+        for ((k, c) in saved) obj.add(k, JsonObject().apply { c.dye?.let { addProperty("dye", it) }; c.skin?.let { addProperty("skin", it) }; c.variant?.let { addProperty("variant", it) } })
         runCatching { saveFile.writeText(GsonBuilder().setPrettyPrinting().create().toJson(obj), Charsets.UTF_8) }
             .onFailure { FeetMod.logger.warn("Feet: could not save armor-dyes.json", it) }
     }

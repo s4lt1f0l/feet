@@ -105,8 +105,9 @@ object CpsCounter : Module(
             if (key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return@on
             val now = System.currentTimeMillis()
             when (key.value) {
-                0 -> left.click(now)
-                1 -> right.click(now)
+                // 26.3 mouse buttons are 1-based (left = 1, right = 3), not GLFW's 0/1
+                InputConstants.MOUSE_BUTTON_LEFT -> left.click(now)
+                InputConstants.MOUSE_BUTTON_RIGHT -> right.click(now)
             }
         }
 

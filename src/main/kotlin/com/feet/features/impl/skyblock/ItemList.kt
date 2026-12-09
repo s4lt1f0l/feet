@@ -14,12 +14,14 @@ import com.feet.features.ModuleManager
 import com.feet.utils.ItemPrices
 import com.feet.utils.customData
 import com.feet.utils.itemId
+import com.feet.utils.itemlist.Calculator
 import com.feet.utils.itemlist.ItemSearch
 import com.feet.utils.itemlist.NeuItem
 import com.feet.utils.itemlist.NeuRepo
 import com.feet.utils.itemlist.NeuStacks
 import com.feet.utils.itemlist.RecipeScreen
 import com.feet.utils.modMessage
+import com.feet.utils.setClipboardContent
 import com.google.gson.JsonParser
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -78,6 +80,10 @@ object ItemList : Module(
     private var boxScreen: Screen? = null
     private var lastBoxClick = 0L
 
+    /** Result when the search text is math (item filtering is skipped then); [calcRect] = drawn result, click copies it. */
+    private var calc: Double? = null
+    private var calcRect: IntArray? = null
+
     private class Layout(val x0: Int, val y0: Int, val cols: Int, val rows: Int) {
         val perPage get() = cols * rows
         val gridY get() = y0 + 12
@@ -121,6 +127,15 @@ object ItemList : Module(
             val l = layout(screen) ?: return@on
             val mx = click.x().toInt()
             val my = click.y().toInt()
+            val c = calc
+            val cr = calcRect
+            if (c != null && cr != null && boxScreen === screen && mx >= cr[0] && mx < cr[2] && my >= cr[1] && my < cr[3] &&
+                click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                setClipboardContent(Calculator.plain(c))
+                modMessage("§7Copied §f${Calculator.plain(c)}")
+                cancel()
+                return@on
+            }
             val b = box
             if (b != null && boxScreen === screen && b.isMouseOver(click.x(), click.y()) && !inGear(screen, mx, my) &&
                 click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -187,7 +202,8 @@ object ItemList : Module(
         b.value = query
         b.setResponder { text ->
             query = text
-            parsed = ItemSearch.parse(text)
+            calc = Calculator.evaluate(text)
+            parsed = ItemSearch.parse(if (calc != null) "" else text)
             page = 0
         }
         Screens.getWidgets(screen).add(b)
@@ -278,6 +294,27 @@ object ItemList : Module(
         }
         val hover = inGear(screen, mx, my)
         g.text(mc.font, if (hover) "§f⚙" else "§7⚙", r[0] + 3, r[1] + 4, -1)
+        renderCalc(g, mx, my)
+    }
+
+    /** "= result" after the typed text; above the bar if it doesn't fit before the gear. */
+    private fun renderCalc(g: GuiGraphicsExtractor, mx: Int, my: Int) {
+        calcRect = null
+        val c = calc ?: return
+        val b = box ?: return
+        val font = mc.font
+        val label = "= ${Calculator.format(c)}"
+        val w = font.width(label)
+        var x = b.x + 4 + font.width(b.value) + 4
+        var y = b.y + 4
+        if (x + w > b.x + b.width - 16) {
+            x = b.x
+            y = b.y - 11
+            g.fill(x - 1, y - 1, x + w + 1, y + 9, 0xC0000000.toInt())
+        }
+        calcRect = intArrayOf(x, y - 1, x + w, y + 9)
+        val hover = mx >= x && mx < x + w && my >= y - 1 && my < y + 9
+        g.text(font, if (hover) "§a$label" else "§7$label", x, y, -1)
     }
 
     private fun queueTooltip(screen: Screen, g: GuiGraphicsExtractor, mx: Int, my: Int) {

@@ -1,114 +1,91 @@
 # Feet Mod — Project Memory
 
-- **Current Version**: **0.28.33** (built + installed; almost everything since 0.25.1 is **untested in game**)
-- **Repo / Branch**: `feet-base` → `origin/feet-base` (`github.com/s4lt1f0l/feet`), last commit `5cff24b` (0.28.9, 2026-12-05)
+- **Current Version**: **0.30.11** (installed; 0.30.6–0.30.11 untested; almost everything since 0.25.1 is **untested in game**)
+- **Repo / Branch**: `feet-base` → `origin/feet-base` (`github.com/s4lt1f0l/feet`), last commit `bb5106b` (0.28.33, 2026-12-07, not pushed)
 - **User TODOs** (`TODO.txt`, **never commit**): change text for Croesus profit, mute specific player, shuriken on mob HP bar
+- Older detail (stats, coords, history): `git show 5cff24b:RECAP.md`
 
 ---
 
 ## Base, Environment & Build Rules
 
-- **Guidelines (`CLAUDE.md`)**:
-  - Verification = compile + in-game test.
-  - **Hypixel Rules**: Through-wall, hidden-info, or danger-zone features are gray-area → **ask user first**.
-  - Never commit `TODO.txt` or `.vscode/`. Update `COMMANDS.md` before every push.
-  - Forked from Odin (BSD 3-Clause). Selective ports credited in `licenses/` + `NOTICE`: SkyHanni (LGPL, `SkyHanniStudios/SkyHanni(-REPO)`), IQ (Apache-2.0), NEU-REPO / REI (MIT), SkyOcean (`meowdding/SkyOcean`, MIT code only; `meowdding-repo` MIT).
-- **JDK & JVM Memory**:
-  - Use **Temurin 25.0.5.8** (Microsoft OpenJDK 25.0.1 has a C2 JIT crash).
-  - PC has no page file (31.6 GB commit limit) and game uses `-Xmx6016m` → always run `gradlew --stop` after builds.
-  - Running Minecraft locks the mod jar → close game before installing; never leave two Feet jars in `mods/`.
-- **Gradle / Kotlin Workarounds**:
-  - MD5 hash error / Internal Compiler Error / stale incremental cache (`Unresolved reference`) → `gradlew --stop`, delete `build/classes` + `build/kotlin`, rebuild with `--no-daemon` (or `-Pkotlin.compiler.execution.strategy=in-process`).
-  - PowerShell UTF-8 without BOM: `[IO.File]::WriteAllText(...)`. Multi-line commit: `git commit -F <file>`.
-- **MC 26.3 API Quirks**:
-  - Dyed blocks: `ColorCollection` (`Blocks.CONCRETE.pick(DyeColor.X)`).
-  - Dyeable items: `ItemTags.DYEABLE` removed → use `CAULDRON_CAN_REMOVE_DYE`.
-  - MC jar for `javap`: `~/.gradle/caches/fabric-loom/26.3/minecraft-merged.jar` — always copy full `javap` signatures for Mixins.
-  - Custom `Screen` widgets: `super.extractRenderState` draws widgets; always draw custom panel backgrounds **before** calling `super.extractRenderState` or widgets (e.g., `EditBox`) will be hidden.
+- **Versioning (2026-12-07, rule A in `CLAUDE.md`)**: PATCH +1 per installed build; MINOR +1 (PATCH 0) for new module / merge / rename / rework / config migration; 1.0 after core modules tested in game. 0.28.34 renumbered to 0.29.0. Old reverted 0.29.0–0.29.1 GUI redesign jars were never committed — the number is reused.
+- **Guidelines (`CLAUDE.md`)**: verify = compile + in game. **Hypixel Rules**: through-wall / hidden-info / danger-zone = gray area → ask first. Never commit `TODO.txt` / `.vscode/`. Update `COMMANDS.md` before every push.
+- **User's Hypixel-risk decisions**: Last Breath party auto-send accepted (ban risk, default off); P5 danger zone HUD accepted; Rift features depth-tested only (no through-wall).
+- **Licenses**: Odin (BSD 3-Clause). Credited in `licenses/` + `NOTICE`: SkyHanni (LGPL), IQ (Apache-2.0), NEU-REPO / REI (MIT), SkyOcean (MIT code only; `meowdding-repo` MIT). ItemList (OperationPotato) has **no license** → never copy its code.
+- **JDK / memory**: Temurin 25.0.5.8 (MS OpenJDK 25.0.1 has a C2 JIT crash). No page file (31.6 GB commit limit), game `-Xmx6016m` → `gradlew --stop` after builds. Running game locks the mods jar; never leave two Feet jars in `mods/`.
+- **Build quirks**: bogus "Unresolved reference" / "Daemon compilation failed" / MD5 / FileNotFound `.class` → `gradlew --stop`, delete `build/classes/kotlin` + `build/kotlin` (+ `build/resources`), rebuild `--no-daemon`. Stale `build/resources` once dropped `round_rect_textured.fsh` from the jar → game hung at load ("Couldn't find source for FRAGMENT shader") and MC reset all resource packs. **After a clean build, check shaders are in the jar.** Python heredocs turn `"\n"` in Kotlin strings into real newlines → fix with Edit. PS UTF-8 no BOM: `[IO.File]::WriteAllText`. Multi-line commit: `git commit -F <file>`.
+- **Resource packs** (if MC resets them): `options.txt` `resourcePacks:["vanilla","fabric","file/! §3FruitFul §8[§f32x§8] [26.3] JASJ.zip","file/Clear GUI's.zip"]`; earlier logs' "Reloading ResourceManager" line lists the active packs.
+- **MC 26.3 mouse buttons are 1-based**: `InputConstants.MOUSE_BUTTON_LEFT = 1`, `MIDDLE = 2`, `RIGHT = 3` (not GLFW 0/1/2). Always use the constants. CPS Counter used 0/1 → left counted as right, right ignored; fixed 0.29.1.
+- **MC 26.3 API**: dyed blocks via `ColorCollection` (`Blocks.CONCRETE.pick(DyeColor.X)`); `ItemTags.DYEABLE` gone → `CAULDRON_CAN_REMOVE_DYE` (leather armor + horse/wolf armor). javap jar: `~/.gradle/caches/fabric-loom/26.3/minecraft-merged.jar`; copy full signatures into mixin handlers. `Screen.extractRenderState` only draws widgets → draw custom panels first, then `super` (else EditBox hidden). Tooltips in container screens must be queued in Fabric `ScreenEvents.beforeExtract` (afterExtract is too late). MixinExtras available (`@ModifyExpressionValue`, `@WrapOperation`).
 
 ---
 
 ## Click GUI & HUD Editor
 
-- **Core Architecture**: Single centered window (460×280 GUI px; `Tokens.kt`, `clickgui/ui/kit/`, `Window.kt`), **Minecraft font only** (`GuiFont.kt`), fullscreen default on, `/feet reset clickgui`, `ClickGUI.returnTo` (used by Item List ⚙).
-- **GUI Size**: Integers 1–4, applied on mouse release via custom `leftHeld` (vanilla `isLeftPressed` goes stale); auto-shrinks below 484×304 virtual px per step.
-- **HUD Editor**: Snaps to screen and other HUDs (`Shift` = free), corner scale handle, ghosts for disabled HUDs (enabled modules only).
-- **HUD Preview Pose Stack Fix (0.28.11)**:
-  - `Matrix3x2fStack` max depth is **16** (nested `UiNode`s + fractional 0.5x `pushPixelSnap` + `ScreenAlert` overflows it → permanent screen freeze).
-  - Always draw HUD previews via `Overlay.defer` after the UI tree with `scissorStack.peek()` clip and `try/finally` pose push/pop. Size from the preview's own draw (`previewWidth/Height`), not live `hud.width`.
-- **Click GUI 2 Redesign (`GUI_REDESIGN_PLAN.md`, mockup `EzUUYaTk9BnNwqUX5SQeUT`)**:
-  - 0.29.0–0.29.1 reverted to `5cff24b`. If rebuilt, implement ideas **10 (header), 9 (pixel visual pass — NO pixel icons except Settings), 5 (search in settings), 3 (inline toggle), 7 (HUD rows)** using flat rendering and Minecraft font.
+- Single centered window (460×280 GUI px; `Tokens.kt`, `clickgui/ui/kit/`, `Window.kt`), **Minecraft font only** (`GuiFont.kt`), fullscreen default on, `/feet reset clickgui`, `ClickGUI.returnTo` (Item List ⚙).
+- GUI Size integers 1–4, applied on mouse release via own `leftHeld` (vanilla `isLeftPressed` goes stale); auto-shrinks below 484×304 virtual px per step.
+- HUD editor: snaps to screen/HUDs (Shift = free), corner scale handle, ghosts for disabled HUDs.
+- `Matrix3x2fStack` max depth **16**: nested `UiNode`s + 0.5x `pushPixelSnap` + `ScreenAlert` overflowed → screen freeze. Draw HUD previews via `Overlay.defer` with `scissorStack.peek()` clip and try/finally pose push/pop; size from the preview's own draw.
+- **Click GUI HTML mockup (2026-12-09)**: claude.ai artifact `VF7GhfjLQVX3gLeKkUByz2` (canvas, 2 interactive artboards: current look / modern Inter look, accent + variant tweaks). Motion per `emil-design-eng` skill (emilkowalski/skills): `--ease-out cubic-bezier(0.23,1,0.32,1)`, press `scale(0.97)` 160ms, window enter `scale(0.95)`+fade 220ms / exit 160ms, tooltips 600ms first delay then instant, toasts 400ms ease, hold-to-reset 2s linear clip-path, hover behind `(hover:hover)`, no anim on frequent/keyboard actions. Not ported to Kotlin.
+- Click GUI 2 redesign (`GUI_REDESIGN_PLAN.md`, mockup `EzUUYaTk9BnNwqUX5SQeUT`): 0.29.0–0.29.1 reverted. If rebuilt: ideas 10 (header), 9 (pixel pass, no pixel icons except Settings), 5 (search in settings), 3 (inline toggle), 7 (HUD rows); flat render, Minecraft font.
 
 ---
 
-## Features & Current Implementation State
+## Kuudra
 
-### Kuudra
-- **Module Renames & Merge (0.28.15)**: Dropped "Kuudra" prefix → **Hit Indicator**, **P5 Timer**, **Reminders** (`ModuleConfig.RENAMED` migrates old saves). Last Breath merged into Hit Indicator (`Last Breath`, `Last Breath Reset After`, `Last Breath Party Chat`, `Last Breath Text` default `Last Breath hit Kuudra x{n}`).
-- **Hit Indicator (0.28.21–0.28.23)**:
-  - Ice Spray: ~7.5 block cone guess, 5s freeze. Twilight: Spirit Bow arrow vanishing at Kuudra, 20s.
-  - Last Breath: Creates `LbShot` on `RELEASE_USE_ITEM`; tracks all arrows spawning 0–14 ticks after release within 4 blocks of eye (filters out other players via `ClientboundAddEntityPacket.getData()`). Hit = last pos ≤3 blocks from Kuudra box OR `box.clip(prev→pos)` OR `box.clip(pos→pos+vel×2)` (max 1 hit/shot). Party messages queued in `lbPartyQueue` (1s spacing).
-- **Record Hitbox (0.28.16, default on)**: Logs lair sounds, attacks/swings (`ServerboundAttackPacket` / `ServerboundPunchPacket`), and Kuudra box to `config/feet/kuudra-hitbox-log.jsonl` to verify Last Breath hit detection (previous 41 runs had 0 `LAST_BREATH` rows).
-- **P5 Timer & Danger HUD (0.28.8)**:
-  - Zero = lair teleport `(-101.5, 6, -105.7)` (drop +100t, rise +97t, 25% boss bar +110t).
-  - Kuudra MagmaCube: size 30, maxHp `100000` (ignore `Double.MAX` cube). Holes: E `(-75,12,-104)`, N `(-98,13,-136)`, W `(-132,9,-105)`, S `(-105,11,-76.5)`.
-  - Danger HUD: Terracotta cycle ~79 ticks (16t/color, y 3–5), checks all columns under player hitbox + Danger Sound.
-- **Reminders & Build Pile Waypoints (0.28.14)**:
-  - `SWAP TO HOLLOW` panel on chat `recovered.*?\(6/6\)` (skipped if wearing Hollow).
-  - Build waypoints appear 6.2s after `6/6` at verified stand coords (y 78.15): Shop `(-98, -112.93)`, Slash `(-98, -99.07)`, X `(-106, -112.93)`, Equals `(-106, -99.07)`, Triangle `(-94, -106)`, X Cannon `(-110, -106)`.
-  - 2nd Supply Line: Tracer to IQ safespots (`Shop (-87.5,78,-127.5)`, `X Cannon (-129.5,78,-114.5)`, `Square (-139.5,78,-90.5)`) via crate priority table, party chat only.
+- Module names: **Hit Indicator**, **P5 Timer**, **Reminders** (`ModuleConfig.RENAMED` migrates). Last Breath Alert merged into Hit Indicator ("Last Breath …" settings). Misses give no message (0.28.9).
+- **Ice Spray / Twilight**: Hypixel sends no debuff info → guesses. Ice Spray = cone ~7.5 blocks, 5s freeze. Twilight = Spirit Bow arrow vanishing ≤3 blocks from Kuudra's box, 20s, only with Twilight Arrow Poison in inventory.
+- **Last Breath detection (0.28.30)**: shot = `RELEASE_USE_ITEM` holding `LAST_BREATH`; arrows spawning 0–14 ticks later ≤4 blocks from eye (other players' arrows filtered by spawn data). One hit per shot. Hit if any of:
+  - client arrow crossed Kuudra box (inflate 0.5) on any tick ("crossed");
+  - last position ≤3 blocks from box ("near");
+  - forward sim from last pos (drag 0.99, gravity 0.05, stops at blocks) reaches box within ping/50+3 ticks, or 60 ticks if removed >40 blocks from you ("predicted");
+  - **ferocity proc sound** (`entity.iron_golem.attack`, or `entity.zombie.break_wooden_door` pitch ~1.33) ≤3 blocks from your feet while a Last Breath arrow flies or ≤10 ticks after one vanished. User has <100 fero → not every hit procs, so sound OR geometry.
+  - Why far shots were missed (guess, unconfirmed): remove packet arrives ~ping after the server hit, client arrow already past Kuudra; server may drop far arrows out of tracking range.
+- **Record Hitbox** (P5 Timer setting, default on, `config/feet/kuudra-hitbox-log.jsonl`): since 0.28.32 only `entity.arrow.hit` ≤12 blocks (horizontal) / y −3..+19 of Kuudra in P5, plus `lbArrow` (per removed LB arrow: result, ticks, pos, vel, distPlayer, distBox, crossed, ping) and `lbShot` (per shot: arrows, `geo` reason, `fero` sound/dist/ticks, counted, ping). Old 101 MB log trimmed to 13,560 arrow-hit rows (9 MB).
+- **Hitbox findings (154k sound rows, 12-05 → 12-07)**: client Kuudra box 15.6×15.6. Arrow hit sounds cluster 0–6 blocks from his center (median 4.6) and 3–8 above his feet, not at the box surface (r 6–7.8) → server hit area looks **smaller** than the client box (or the sound plays deeper). No peak just outside → no bigger hitbox. Fero sound ~73% within 3 blocks of your feet, pitch 1.4–1.6. Melee data can't show hitbox size (client raytrace).
+- **Arrow Poisons HUD (0.28.33)**: Twilight / Toxic counts (`TWILIGHT_ARROW_POISON`, `TOXIC_ARROW_POISON`, slots 0–35); ▶ + outline = next used, user rule "first in inventory order (hotbar 1–9, then main)" — unverified.
+- **P5**: zero = lair teleport `(-101.5, 6, -105.7)` (drop +100t, rise +97t, 25% boss bar +110t). Kuudra = MagmaCube size 30, maxHp 100000 (ignore the `Double.MAX` cube). Holes E `(-75,12,-104)`, N `(-98,13,-136)`, W `(-132,9,-105)`, S `(-105,11,-76.5)`. Danger zones = terracotta green→lime→yellow→orange→red, 16t each, ~79t total, y 3–5; HUD checks every column under your hitbox. Primed TNT not linked to zones. **Peek Tracer** draws in lair the whole time, depth-tested.
+- **Reminders**: `SWAP TO HOLLOW` on chat `recovered.*?\(6/6\)` (skipped if wearing Hollow). Build pile waypoints 6.2s after 6/6 at stand coords (y 78.15): Shop `(-98,-112.93)`, Slash `(-98,-99.07)`, X `(-106,-112.93)`, Equals `(-106,-99.07)`, Triangle `(-94,-106)`, X Cannon `(-110,-106)`. Each pre builds its **nearest** pile; IQ's pre↔pile naming is wrong for Equals / Triangle. 2nd Supply tracer to IQ safespots (Shop `(-87.5,78,-127.5)`, X Cannon `(-129.5,78,-114.5)`, Square `(-139.5,78,-90.5)`) via crate priority, party chat only.
+- `mc.font.width("§l…")` returns the plain width with FruitFul → `ScreenAlert.textWidth` adds 1 per bold letter.
 
-### Croesus Profit (0.28.11–0.28.12)
-- Profit calculated from Contents/Cost lore (best = `★`), Bazaar → Coflnet LBIN (5m cache), Kuudra pet + Lava Leech essence bonus, Flashy Ad GIF (`config/feet/profit.gif`).
-- Key cost parsed strictly from chest Cost lore (opened chests = 0 cost).
-- Fixes in 0.28.12: `stripStars` for single armor items (`✪✪✪✪✪`), Vitality books mapped to old bazaar IDs (`MANA_VAMPIRE`, `STRONG_MANA`, `HARDENED_MANA`, `FEROCIOUS_MANA`), Dusty Travel Scroll mapped to `NETHER_FORTRESS_BOSS_TRAVEL_SCROLL`, profit waits until reward slots ≥ `ChestRewards.contentsCount`.
+## Croesus Profit
 
-### Skyblock, SkyOcean Ports & Item List
-- **Lore Info (0.28.24)**: Adds tooltip lines for `baseStatBoostPercentage` (`Item Quality: N/50`), `item_tier` (`Tier: N/10`), and hidden `DYED_COLOR` (`█ Color: #RRGGBB`).
-- **Dye Preview (0.28.25–0.28.28)**: `/feet dye`. Uses SkyOcean `dyes.json` (31 animated, 42 static) + NEU helmet skins (~160 skins, filtered by worn/selected helmet via lore target parsing).
-  - Mixins: `HumanoidMobRendererMixin` (`getEquipmentIfRenderable`) & `LivingEntityRendererMixin` (`extractRenderState`).
-  - Rules: Dyes apply only to `CAULDRON_CAN_REMOVE_DYE`; skinned helmets cannot take dye (picking a skin clears helmet dye, dye grid locks on skinned helmet, "Apply to full set" skips skinned helmet).
-- **Ultra Rare Book Alert (0.28.19)**: Scans `Superpairs (<tier>)` slots for `ULTRA-RARE BOOK!` or `ExperimentationTable.json` `ultra_rare_rewards` → purple callout over GUI + title + dragon growl + local chat.
-- **Item List (NEU-REPO)**:
-  - REI search syntax; double-clicking (<250ms) search bar toggles `Search Inventory` (yellow outline); inventory search also matches dungeon quality/tier (must quote, e.g. `"quality: 50"`).
-  - Tooltips (0.28.17 / 0.28.20): Bazaar Buy Order (`sell_summary[0]`) + Sell Order (`buy_summary[0]`), or Coflnet LBIN; `Pet Prices` adds Lvl 1 & Lvl 100 LBINs.
-- **Mob Health Bars (0.28.15 / 0.28.18)**: Twilight `ᛤ` / Shuriken `✯` always on; invisible mobs hidden unless HP nametag exists. **Record Nametags** (default on) logs nametag segments + Shuriken throws to `config/feet/nametag-log.jsonl`.
-- **Dungeon / Rift / Misc**:
-  - Etherwarp Aim (sneak eye height `1.27`), Route Guide (file order from nearest red, yellow = TELEPORT, Skip Ahead, dungeon-only HUD).
-  - `/feetnav` (`/fnav`, SkyHanni-REPO graphs), Send Coords, Lava Replacement (`FluidStateModelSetMixin`), CPS Counter, Volcano Alert (`CATACLYSMIC`).
-  - Rift: Dance Room, Mirrorverse Parkour, Hide Players (UUID v4 `RemotePlayer`), Crux Talisman HUD, Enigma Souls, Vampire Slayer.
+- Profit from Contents/Cost lore (best = ★), bazaar → Coflnet LBIN (5 min cache), Kuudra pet + Lava Leech essence bonus, Flashy Ad GIF `config/feet/profit.gif`. Key cost strictly from Cost lore (opened = 0). Kuudra key shop cost (user): Infernal 2,328,000 + 80 Corrupted Nether Star equiv.
+- Fixes: `stripStars` for starred armor; Vitality books → old ids (`MANA_VAMPIRE`, `STRONG_MANA`, `HARDENED_MANA`, `FEROCIOUS_MANA`); Dusty Travel Scroll → `NETHER_FORTRESS_BOSS_TRAVEL_SCROLL`; wait until reward slots ≥ `ChestRewards.contentsCount`.
+
+## SkyBlock / Item List / Dye Preview
+
+- **Item List (NEU-REPO)**: REI search syntax; double-click search bar toggles Search Inventory. Inventory search also matches dungeon quality / tier, but must be quoted (`"quality: 50"`; unquoted `50` hits every `/50`). Tooltips: bazaar buy/sell order or Coflnet LBIN; Pet Prices Lvl 1 / Lvl 100. Code-review items 6–8 (Crux % quirk, search box width fixed at init, RecipeScreen over chest without close packet) left as-is by user.
+- **Search bar calculator (0.30.2, untested)**: `utils/itemlist/Calculator.kt`. `+ - * / % ^`, `()`, decimals, commas, `k`/`m`/`b` suffixes. Math only if it parses fully AND has ≥1 binary operator (`50`, `-hyperion`, `5k` stay searches). While math: item filtering + inventory dimming skipped; gray `= 7,900,000` after the text (above the bar if no room before ⚙); left-click result copies plain number (`7900000`).
+- **Lore Info → merged into Item List (0.28.31)**: settings `Dungeon Quality` (`baseStatBoostPercentage` → Item Quality N/50, `item_tier` → Tier N/10, red at max) and `Dye Hex` (hidden `DYED_COLOR`). `ModuleConfig.load` migrates saved "lore info" values (off → both off).
+- **LB vs arrow-hit sound (log check 12-09)**: 0 of 417 logged LB arrows have any `entity.arrow.hit` row within 30s. Cause: sound rows only in lair (P5), but LB arrows are logged outside it (y median 87, max 98; only a few near y 12). 19 rows with held=LAST_BREATH = one burst 12-07 20:44:22 in P5, ~9 blocks from Kuudra, with no LB shot logged → party arrows, not yours. Can't say yet if LB hits make an arrow-hit sound.
+- **LB only in supplies + build (0.30.11, user request)**: new shots tracked only from the run's first `[NPC] Elle` line until Elle "Ballista is finally ready" (then off until world change). Applies to hit message, party chat and LB logging.
+- **Magical Power families from recipes (0.30.11)**: NEU `talisman_upgrades` misses HASTE_TALISMAN→HASTE_RING(→ARTIFACT), FISH_AFFINITY chain, CRUX_TALISMAN_1–7, WOLF_RING→WOLF_ARTIFACT. Fix: accessory whose (non-trade) recipe uses another accessory = same family. Repo scan: only those 12 pairs, all real upgrades. User had Haste Artifact but panel suggested Haste Talisman.
+- **LB far-shot fero bug (0.30.8)**: user: ~70 m shot, fero proc heard, no hit. Log: far arrows fly 25–57 ticks; 163 of 499 shots have 0 arrows (release with no arrow), e.g. 3 such shots 18:25:12–18 during one flight. Old code kept only newest `lbShot`; each release replaced (and logged/closed) the old one → fero check looked at an arrowless shot → proc dropped. Fix: `lbShots` list, each shot lives until its arrows land +10 ticks (or 15 ticks with no arrow, max 100); fero / lbSound go to the oldest shot in window. New `lbFero` rows log procs NOT counted (`far` = >3 blocks from feet, `noWindow`) with dist, distBox. Unconfirmed whether far-shot procs play at your feet.
+- **LB sound logging (0.30.7)**: Record Hitbox now writes `lbSound` rows (any phase): every `entity.arrow.hit` while your LB arrow flies or ≤10 ticks after it vanished, before the shot is logged. Fields: pos, vol, pitch, ticks since shot, flying, sinceRemove, distArrow (closest flying arrow / last vanish spot), distBox, distPlayer, geo, fero, ping. `lbShot` rows gained `hitSounds`. Party arrows nearby also get logged → judge by distArrow. Log only, does not count hits.
+- **NoammAddons custom sounds (reference)**: mixin `SoundManager.play` HEAD, cancellable → `recordPlayedSound` + `ArrowHitSound.onSoundPlay(instance)`: if `instance.identifier == SoundEvents.ARROW_HIT_PLAYER.location` (and ≠ chosen sound, avoids loop) → play chosen `SimpleSoundInstance.forUI(sound, pitch, volume)` and return `NOT_STARTED` (original cancelled). Setting = sound registry id + Volume + Pitch + "Play Sound" button. Volume per sound id: `AbstractSoundInstance.getVolume` RETURN × multiplier. BreakerHelper also matches position. Never cancels `ClientboundSoundPacket` (sound packets still read by other features).
+- **Dye Preview slot icons (0.30.9)**: `AbstractContainerScreenMixin` `@ModifyExpressionValue` on first `Slot.getItem()` in `extractSlot` → `DyePreview.icon(stack)`: Stay on armor mode + saved pick for that item UUID → copy with DYED_COLOR (animated dyes animate) or the skin skull (with look). Icon only; tooltip, hotbar HUD, held item unchanged.
+- **Dye Preview skin variants (0.30.6)**: NEU `constants/animatedskulls.json` `skins` = variant key → {ticks, textures["uuid:base64"]}. Key = skin id (default look, often animated) or `<skinId>_<SUFFIX>`; longest skin id owns a key (FERMENTO_ULTIMATE_CACTUS_BLACK). 48 helmet skins covered; NOT in NEU: Helix Elven (306), Wither Goggles Kauson (204), Mutated Helianthus (221), Dragon Wyvern and a few others → only default look. Skins tab: helmet → skin (▸ = has looks, click wears + lists looks) → look (✦ animated). Choice.variant saved in armor-dyes.json. Mutated Helianthus was missing: lore says "This helmet skin can be applied to all tiers of the … upgrade line" → regex fixed.
+- **Dye Preview (`/feet dye`)**: SkyOcean `dyes.json` (31 animated, 42 static) + NEU helmet skins. Skin targets parsed from "This skin can be applied to …" (strip "any tier/type of", split ", and" / " and", strip ✪ glyph, "Helmets"→"Helmet"); 160 helmet skins. Skinned helmet can't take dye. Render hooks: `HumanoidMobRendererMixin` (RETURN of `getEquipmentIfRenderable`), `LivingEntityRendererMixin` (`getItemBySlot` in `extractRenderState`).
+- **Sack Value (0.29.0)**: sack menus (title contains "Sack"), items with `Stored: N/…` lore. Price = instant sell (top bazaar buy order), non-bazaar → Coflnet LBIN. Bazaar re-fetched on every sack open if >20s old (`ItemPrices.refreshIfOlderThan`). Id: item data → NEU display name (NEU `INK_SACK-4` → `INK_SACK:4`) → name guess. Panel HUD "Sack Value" (top 15 + "more") + tooltip line. Sack of Sacks only counts if its items have `Stored:` lore (unverified). Gemstone sack not supported. Untested in game. **All Sacks (0.30.1, untested)**: setting `All Sacks` (default on) — every opened sack's `Stored:` items cached per profile in `config/feet/sack-cache.json` (keyed by sack title), repriced live; panel adds grand total (each item counted once by id/name, since Hypixel sack counts are per item shared across sack types) + top 10 sacks by value. Only counts sacks opened at least once; amounts update when reopened.
+- **Ultra Rare Book Alert**: Superpairs slots `ULTRA-RARE BOOK!` / `ultra_rare_rewards` → callout + sound + local chat.
+- **Mob Health Bars**: Twilight `ᛤ` / Shuriken `✯`; invisible mobs hidden unless HP nametag. Record Nametags → `config/feet/nametag-log.jsonl` (Shuriken still not working).
+- **`SkyblockProfile` util (0.30.1)**: profile name from chat `You are playing on profile: X`, saved in `config/feet/profile.txt`, subscribed in `FeetMod`. Used by Magical Power + Sack Value. Default "default" until the message is seen.
+- **Bash tool quirk**: heredocs here can drop a backslash (`\\w` → `\w`) in written Kotlin regexes → check regex lines after shell writes, fix with Edit.
+- Other: Etherwarp Aim (sneak eye 1.27), Route Guide, `/fnav`, Send Coords, Lava Replacement, CPS Counter, Volcano Alert, Rift modules.
+- **Volcano explosivity (wiki, 2026-12-08)**: tab list shows INACTIVE / CHILL / LOW / DISRUPTIVE / MEDIUM / HIGH / EXPLOSIVE / CATACLYSMIC. Cataclysmic weight 5/295 (~1.7%, ~1 in 59), Explosive 10/295. Eruption every 120–150 min. Cataclysmic = Kuudra Relic (bookshelf 10,127,-938 with 4000 Int, then mine -373,82,-880 with drill) + Drakuu sells Follower Artifact. hypixelskyblock.minecraft.wiki blocks fetches (403); use wiki.hypixel.net / search.
+- **Lobby count (0.30.10)**: Lobby Visited HUD line 1 = "Lobbies N in <Revisit Span>" = lobby ids in `volcano-lobbies.json` seen within Revisit Span (current included), updated on join + every 60 s save; line 2 = "Visited X ago" as before. Shown whenever in Crimson Isle with a lobby id.
+- **Volcano Countdown removed (0.30.0, user request)**. Revisit marker rewritten: own HUD **"Lobby Visited"**, match by `LocationUtils.lobbyId` only (old boot-time match used `gameTime/20`, which isn't Hypixel server uptime → never matched, plus line lived inside countdown HUD). `volcano-lobbies.json` now `lobbyId → last-seen ms`, saved every 60 s while in a Crimson lobby, pruned after 24h; old-format file deleted. Reused lobby ids after a reboot give a false "Visited" within Revisit Span (accepted). Untested.
+- **Magical Power panel not showing (fixed 0.30.3, untested)**: user saw nothing left of bag while Item List showed (same `afterBackground` hook → hook fine), no `accessory-bag.json` ever saved → `bagPage` never matched. Likely cause: Hypixel server pack `hypixel_skyblock` (seen in log) puts private-use glyphs in container titles, so `^Accessory Bag` failed. Fix: strip U+E000–F8FF + surrogates, regex anchored at end only (`…(?: \((\d+)/(\d+)\))?$`, also stops "Accessory Bag Thaumaturgy" matching). Logs `Magical Power: title '…' -> page` for any container title with "Accessory" → check `latest.log` if still missing. **Other anchored title regexes may have the same problem.**
+- **Magical Power page bug (fixed 0.30.4, untested)**: real Hypixel title is **`(1/6) Accessory Bag`** (page in FRONT; log confirmed 0.30.3 panel shows). Old regex read every page as 1/1 → each page overwrote the save; a page-less `Accessory Bag` screen (unknown which menu, 14:08) saved only FEATHER_ARTIFACT → owned list ~empty → lower tiers suggested. Fix: regex accepts `(n/m) Accessory Bag`, `Accessory Bag (n/m)`, plain; plain title only scanned if saved bag has ≤1 page. User must reopen all 6 pages. **0-coin costs (fixed 0.30.4)**: owned same-family ingredient was free at ANY count; NEU upgrades need 4–9 copies of the lower tier (Master Skull T2–7, Scarf, Treasure/Runeblade ring+artifact ×8/9, Emperor, Jerry ×5, Kuudra cores, Two IQ Point) → 0. Now only 1 copy free, rest priced (`1 owned + source`); free still per recipe part, not per whole tree (approx). NEU repo scan script idea: parse `config/feet/neu-repo/repo.zip` items' `recipe`/`recipes`; no empty-input accessory recipes exist.
+- **NEU `trade` recipes are bogus/gated (fixed 0.30.5)**: 16 accessories have emerald trades in NEU (Ender + Wither Artifact = 312 Enchanted Emerald ≈0.5M vs LBIN 187.8M; Cat/Wolf/Pig's Foot/Scavenger… = 100 Emerald). Cheapest-wins picked them → Ender Relic craft looked like it skipped the artifact. Now Trade recipes only used when item has no bazaar/AH price. User's bag: 6 pages, 110 accessories saved OK after 0.30.4 page fix.
+- **Magical Power (0.30.0, untested)**: panel left of Accessory Bag (title `Accessory Bag (n/m)`), needs ≥140 px free left of container. Owned list scanned per bag page, saved per profile in `config/feet/accessory-bag.json`; header asks for unscanned pages. Tier from lore `<RARITY> … ACCESSORY` (recombed = `rarity_upgrades`). MP: C3 U5 R8 E12 L16 M22 S3 VS5, Hegemony ×2. Families = union of NEU `misc.json` `talisman_upgrades`; only best owned per family counts; skip `ignored_talisman` + `RIFT_PRISM`. Rank = coins / MP gained. Cost = min(bazaar insta-buy or bulk LBIN, recursive Crafting/Forge/NPC/Trade ≤6 deep); owned same-family ingredient = 0. Recomb rows (Recombobulator bazaar price). No price → "Not buyable" section with Hypixel items-API `obtainment` text. Left-click = RecipeScreen, right-click = wiki (NEU `info` URL), wheel scroll, hover breakdown. Data: Hypixel items API (`category ACCESSORY`, tier missing = COMMON, `can_recombobulate`), **bulk LBIN `https://lb.tricked.pro/lowestbins`** (Moulberry lowestbin is dead, 525; tricked matched Coflnet 2026-12-09), bazaar refetch on bag open if >60 s old. Non-coin currencies (bits, copper, motes, medals) unpriced. Ingredient requirements (collections/slayer) not checked.
 
 ---
 
 ## Pending & Open Items
 
-1. **In-game testing**: Verify 0.26–0.28.28 changes (HUD preview fix, Pile Waypoints, module renames/LB merge, Croesus fixes, Superpairs Ultra Rare Alert, Pet Prices, Lore Info, Dye Preview search box & skin filtering).
-2. **Data collection**:
-   - Run Kuudra with `LAST_BREATH` → analyze `config/feet/kuudra-hitbox-log.jsonl` to validate LB hit accuracy.
-   - Hit mobs with Shuriken → analyze `config/feet/nametag-log.jsonl` to fix Shuriken indicator glyph/color matching.
-3. **Open decisions**:
-   - Decide how to handle Kuudra Reminders `SWAP TO HOLLOW` overlapping another mod's `"6/6"` HUD text.
-   - Route Guide purple waypoint pairing.
-   - Enable Windows page file to prevent JVM out-of-memory crashes.
-4. **RECAP audit (12-07)**: vs committed RECAP (HEAD `5cff24b`, 27 KB) the current one (9 KB) keeps ~40–45% of facts. Lost, worth restoring: user's Hypixel-risk decisions (LB party auto-send accepted, P5 danger zone accepted, Rift depth-tested only), Peek Tracer, IQ pile naming wrong for Equals/Tri, tooltip must be queued in `ScreenEvents.beforeExtract`, ItemList (OperationPotato) has no license, code-review items 6–8 left as-is, Kuudra key shop cost, LB miss messages off (0.28.9). Old text: `git show 5cff24b:RECAP.md`.
-## Last Breath far-shot fix (0.28.29–0.28.30, 12-07, built + installed, untested)
-- User: far LB shots not detected. Hitbox log had no arrow data (sounds only, lair only; 112 lines with LB held) → couldn't confirm cause from data.
-- Likely causes: (a) remove packet arrives ~ping after server hit, client arrow has flown past Kuudra → last-pos check fails; (b) server stops tracking far arrows → removed far away.
-- Geometry now: hit if client arrow crossed box (inflate 0.5) on ANY tick, or last pos ≤3 from box, or forward sim (drag 0.99, grav 0.05, stops at blocks) reaches box within ping/50+3 ticks (60 ticks if removed >40 blocks from you).
-- **Fero sound (user idea, user: below 100 fero, chose sound OR geometry)**: hit if `entity.iron_golem.attack` or `entity.zombie.break_wooden_door` (pitch ~1.33) plays ≤3 blocks from your feet while a LB arrow of the latest shot is flying or ≤10 ticks after one vanished. Log: iron_golem.attack 22,680 rows, ~73% within 3 blocks of feet, pitch 1.4–1.6.
-- Logging (Record Hitbox, now public `KuudraP5Timer.recordHitbox`): `lbArrow` line per removed LB arrow (result/ticks/pos/vel/distPlayer/distBox/crossed/ping), `lbFero` line per sound hit → check after runs.
-
-## Lore Info merged into Item List (0.28.31, installed in 0.28.32; untested)
-- `LoreInfo.kt` deleted; settings `Dungeon Quality` / `Dye Hex` + tooltip code now in `ItemList` (show only while Item List enabled). `ModuleConfig.load` migrates saved "lore info": copies both setting values; if Lore Info was off, both set false; never touches Item List's on/off.
-
-## Record Hitbox log findings (12-07; 154,372 sound rows, 12-05 23:51 → 12-07 10:07, ~7 sessions)
-- No `lbArrow`/`lbFero` rows yet (0.28.30 not played). Only 112 rows with LAST_BREATH held → no LB data.
-- Client Kuudra box always 15.6×15.6 (half-width 7.8).
-- `entity.arrow.hit` (38,589; every player's arrows): 10,310 inside client box, mostly 2–6 blocks deep; within 12 blocks of center, hit points cluster at radius 0–6 (median 4.6) and 3–8 blocks above his feet, dropping at r 6–8. If real hits were on the client box surface they'd cluster at r 6–7.8 → server hit area looks **smaller** than the client box (or Hypixel plays the sound deeper). Not proven. Outside the box no peak near the surface (0.5–6 flat ~400–650 per 0.5) → no sign of a bigger hitbox.
-- Implication: LB "crossed"/"near" checks use the full client box (+0.5 / +3) → grazing shots on the outer edge may count as false hits.
-- Fero (`iron_golem.attack`) 1,660 rows within 10 ticks of an attack packet on Kuudra, 98% Terminator; eyeToBox median 1.4, p90 4.3 (measured at sound time, Kuudra moves). Melee/left-click needs client raytrace, so it can't reveal a larger hitbox.
-- **Suggestions given (12-07)**: (1) collect LB runs on 0.28.30+ then calibrate; (2) shrink LB/Twilight hit test to measured region after data; (3) cut Record Hitbox to LB lines + arrow.hit near Kuudra (log 101 MB, ~50 MB/day); (4) use fero `lbFero` as ground truth to tune geometry. Waiting on user choice.
-- **0.28.32 built + installed (untested)**: (#4) Record Hitbox now logs only `entity.arrow.hit` within 12 blocks (horizontal) / y −3..+19 of Kuudra in P5, plus LB lines; old 101 MB log trimmed to those rows (13,560 rows, 9 MB; other sounds deleted, findings above). (#2) new `lbShot` line per LB shot: `arrows`, `geo` (first arrow-check reason or null), `fero` (sound/dist/ticks/flying or null), `counted`, `ping`; fero now recorded even if geometry already counted the hit. Written when all arrows gone + 10 ticks, at 100 ticks, or on next shot. Dye Preview "Preview only…" header note removed.
-- **Next**: after LB runs, compare `geo` vs `fero` per shot: fero but geo null → arrow check too strict (far shots); geo but never fero on edge shots → too loose → shrink hit area (#3).
-- **Startup break (0.28.32, 12-07)**: game stuck loading: "Couldn't find source for FRAGMENT shader (feet:core/round_rect_textured)" → resource packs reset, no screen. Source file fine; stale Gradle `build/resources` missed it, so jar lacked it. Fix: `rm -rf build/resources` + rebuild (verified in jar). Lesson: after a startup shader/asset error, check jar contents vs src. Fixed jar installed. Resource packs restored in options.txt (FruitFul 32x JASJ + Clear GUI's, from previous log's ResourceManager list); backup `options.txt.bak-feet`.
-- **0.28.33 (12-07, installed, untested)**: Hit Indicator new HUD "Arrow Poisons": Twilight (`TWILIGHT_ARROW_POISON`) + Toxic (`TOXIC_ARROW_POISON`) counts from inventory slots 0–35, icon rows (NEU stack icons, 0 = greyed), yellow outline + ▶ on the one the next arrow uses. User rule: first in inventory order (hotbar 1–9, then main inv) — unverified Hypixel behaviour. Kuudra only via existing "Only In Kuudra". Build again hit bogus "Unresolved reference" → clean build/classes/kotlin + build/kotlin + build/resources (always verify shaders in jar).
+1. **In-game testing**: everything since 0.26, esp. Dye Preview, Arrow Poisons HUD (which poison goes first?), Last Breath far shots, Lore Info migration.
+2. **Data**: Kuudra runs with Last Breath → compare `lbShot` `geo` vs `fero`: fero but geo null = arrow check too strict; geo on edge shots never with fero = too loose → shrink hit area to measured region (r ≈6, y 2–10), also for Twilight. Shuriken → `nametag-log.jsonl`.
+3. **Open decisions**: Hollow panel vs another mod's "6/6" text overlap; Route Guide purple waypoint pairing; enable Windows page file.

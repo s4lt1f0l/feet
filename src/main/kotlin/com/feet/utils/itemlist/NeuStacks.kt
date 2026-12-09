@@ -24,7 +24,7 @@ object NeuStacks {
     private val textureRegex = Regex("""Value:"([A-Za-z0-9+/=]+)"""")
     private val colorRegex = Regex("""color:(\d+)""")
 
-    fun clear() = cache.clear()
+    fun clear() { cache.clear(); textured.clear() }
 
     /** Stack for a repo id; SKYBLOCK_COIN and unknown ids get a placeholder. */
     fun stack(id: String): ItemStack = cache.getOrPut(id) {
@@ -34,6 +34,13 @@ object NeuStacks {
             id == "SKYBLOCK_COIN" -> ItemStack(Items.GOLD_NUGGET).apply { set(DataComponents.CUSTOM_NAME, Component.literal("§6Coins")) }
             else -> ItemStack(Items.BARRIER).apply { set(DataComponents.CUSTOM_NAME, Component.literal("§c$id")) }
         }
+    }
+
+    private val textured = HashMap<String, ItemStack>()
+
+    /** [id]'s stack with its skull texture swapped (skin variants / animation frames). */
+    fun withTexture(id: String, texture: String): ItemStack = textured.getOrPut("$id|$texture") {
+        stack(id).copy().apply { set(DataComponents.PROFILE, profile(texture)) }
     }
 
     private fun build(item: NeuItem): ItemStack {

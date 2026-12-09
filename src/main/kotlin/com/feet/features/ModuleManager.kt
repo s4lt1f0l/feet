@@ -25,7 +25,9 @@ import com.feet.features.impl.render.MobHealthBars
 import com.feet.features.impl.render.PeachBlossom
 import com.feet.features.impl.skyblock.Clock
 import com.feet.features.impl.skyblock.CroesusProfit
+import com.feet.features.impl.skyblock.SackValue
 import com.feet.features.impl.skyblock.DyePreview
+import com.feet.features.impl.skyblock.MagicalPower
 import com.feet.features.impl.skyblock.SendCoords
 import com.feet.features.impl.skyblock.Navigation
 import com.feet.features.impl.skyblock.VolcanoAlert
@@ -75,8 +77,8 @@ object ModuleManager {
 
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
-            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, CroesusProfit, SendCoords, LavaReplacement, Navigation, CpsCounter,
-            VolcanoAlert, UltraRareBookAlert, ItemList, DyePreview, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer,
+            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, CroesusProfit, SackValue, SendCoords, LavaReplacement, Navigation, CpsCounter,
+            VolcanoAlert, UltraRareBookAlert, ItemList, DyePreview, MagicalPower, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer,
         )
 
         // hashmap, but would need to keep track when setting values change

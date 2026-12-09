@@ -22,8 +22,8 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
 
     private enum class Tab(val label: String) { ALL("All"), STATIC("Static"), ANIMATED("Animated"), SKINS("Skins") }
 
-    /** One pickable row: a dye, a helmet (Skins tab, no helmet chosen yet) or a helmet skin. */
-    private class Entry(val id: String, val name: String, val dye: DyePreview.Dye?, val helmet: DyePreview.Helmet? = null)
+    /** One pickable row: a dye, a helmet (Skins tab, no helmet chosen yet), a helmet skin, or one look of a skin ([skinOf] set). */
+    private class Entry(val id: String, val name: String, val dye: DyePreview.Dye?, val helmet: DyePreview.Helmet? = null, val skinOf: String? = null)
 
     private var slot = EquipmentSlot.CHEST
     private var all = false
@@ -32,6 +32,8 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
     private var scroll = 0
     /** Skins tab: helmet whose skins are listed; null = list helmets. */
     private var helmet: DyePreview.Helmet? = null
+    /** Skins tab: skin whose swappable looks are listed; null = list skins. */
+    private var variantsOf: String? = null
     private lateinit var search: EditBox
 
     // Layout (GUI px), recomputed in init().
@@ -69,6 +71,10 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
         val q = query.trim().lowercase(Locale.ROOT)
         val h = helmet
         val list = if (tab == Tab.SKINS && h == null) DyePreview.helmets().map { Entry(it.iconId ?: "", it.label, null, it) }
+        else if (tab == Tab.SKINS && variantsOf != null) variantsOf!!.let { sk ->
+            val keys = DyePreview.variants(sk).let { if (sk in it) it else listOf(sk) + it }
+            keys.map { Entry(it, DyePreview.variantName(sk, it), null, skinOf = sk) }
+        }
         else if (tab == Tab.SKINS) DyePreview.skinsFor(h!!.name).map { Entry(it.id, it.name, null) }
         else DyePreview.dyes.filter { tab == Tab.ALL || (tab == Tab.ANIMATED) == it.animated }.map { Entry(it.id, it.name, it) }
         return if (q.isEmpty()) list else list.filter { q in it.name.lowercase(Locale.ROOT) }
@@ -79,14 +85,14 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
     private fun dyeLocked() = tab != Tab.SKINS && !all && slot == EquipmentSlot.HEAD && choice(EquipmentSlot.HEAD).skin != null
 
     private fun openSkins() {
-        tab = Tab.SKINS; scroll = 0; slot = EquipmentSlot.HEAD; all = false
+        tab = Tab.SKINS; scroll = 0; slot = EquipmentSlot.HEAD; all = false; variantsOf = null
         helmet = DyePreview.helmetFor(mc.player?.getItemBySlot(EquipmentSlot.HEAD) ?: ItemStack.EMPTY)
     }
 
     private fun displayStack(s: EquipmentSlot): ItemStack {
         val player = mc.player ?: return ItemStack.EMPTY
         val c = choice(s)
-        if (s == EquipmentSlot.HEAD && c.skin != null) return NeuStacks.stack(c.skin)
+        if (s == EquipmentSlot.HEAD && c.skin != null) return DyePreview.skinStack(c.skin, c.variant)
         return DyePreview.armor(player, s, player.getItemBySlot(s).copy())
     }
 
@@ -116,7 +122,9 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
         g.text(font, "§7" + if (all) "Full set" else slotName(slot), lx + 6, info, -1)
         val picked = if (slot == EquipmentSlot.HEAD && c.skin != null) DyePreview.skins().firstOrNull { it.id == c.skin }?.name ?: c.skin
             else DyePreview.dye(c.dye)?.name
-        g.text(font, "§f" + (picked ?: "Own look"), lx + 6, info + 11, -1)
+        g.text(font, "§f" + font.plainSubstrByWidth(picked ?: "Own look", leftW - 12), lx + 6, info + 11, -1)
+        if (slot == EquipmentSlot.HEAD && c.skin != null && c.variant != null)
+            g.text(font, "§7" + font.plainSubstrByWidth(DyePreview.variantName(c.skin, c.variant), leftW - 12), lx + 6, info + 22, -1)
         DyePreview.dye(c.dye)?.let { d ->
             val hex = String.format("#%06X", d.color() and 0xFFFFFF)
             g.text(font, "§8$hex", lx + 6, info + 22, -1)
@@ -140,7 +148,12 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
         val list = entries()
         val maxScroll = maxOf(0, (list.size + cols - 1) / cols - visibleRows)
         scroll = scroll.coerceIn(0, maxScroll)
-        val current = if (tab == Tab.SKINS) choice(EquipmentSlot.HEAD).skin else c.dye
+        val head = choice(EquipmentSlot.HEAD)
+        val current = when {
+            tab != Tab.SKINS -> c.dye
+            variantsOf != null -> if (head.skin == variantsOf) head.variant ?: head.skin else null
+            else -> head.skin
+        }
         var hovered: Entry? = null
         g.enableScissor(rx, gridY, rx + rw, gridY + gridH)
         for (i in scroll * cols until minOf(list.size, (scroll + visibleRows) * cols)) {
@@ -154,10 +167,18 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
             if (e.dye != null) {
                 g.fill(cx + 2, cy + 2, cx + 14, cy + 14, 0xFF000000.toInt())
                 g.fill(cx + 3, cy + 3, cx + 13, cy + 13, 0xFF000000.toInt() or e.dye.color())
-            } else if (e.id.isNotEmpty()) g.item(NeuStacks.stack(e.id), cx, cy)
-            val nameW = cellW - 22 - if (e.dye?.animated == true) 8 else 0
+            } else if (e.skinOf != null) g.item(DyePreview.skinStack(e.skinOf, e.id), cx, cy)
+            else if (e.helmet == null && e.id.isNotEmpty()) g.item(DyePreview.skinStack(e.id), cx, cy)
+            else if (e.id.isNotEmpty()) g.item(NeuStacks.stack(e.id), cx, cy)
+            val mark = when {
+                e.dye?.animated == true -> "§6✦"
+                e.skinOf != null -> if (DyePreview.animated(e.id)) "§6✦" else ""
+                e.helmet == null && e.dye == null && hasLooks(e.id) -> "§b▸"
+                else -> ""
+            }
+            val nameW = cellW - 22 - if (mark.isNotEmpty()) 8 else 0
             g.text(font, "§f" + font.plainSubstrByWidth(e.name.removeSuffix(" Dye"), nameW), cx + 18, cy + 4, -1)
-            if (e.dye?.animated == true) g.text(font, "§6✦", cx + cellW - 10, cy + 4, -1)
+            if (mark.isNotEmpty()) g.text(font, mark, cx + cellW - 10, cy + 4, -1)
         }
         g.disableScissor()
         if (dyeLocked()) {
@@ -171,7 +192,8 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
             dyeLocked() -> "Helmet skins can't be dyed"
             tab != Tab.SKINS && DyePreview.dyes.isEmpty() -> "Loading dyes…"
             tab == Tab.SKINS && helmet == null -> "${list.size} helmets · Pick a helmet to see its skins"
-            tab == Tab.SKINS -> "${list.size} skins for ${helmet!!.label}"
+            tab == Tab.SKINS && variantsOf != null -> "${list.size} looks · ✦ animated"
+            tab == Tab.SKINS -> "${list.size} skins for ${helmet!!.label} · ▸ has more looks"
             else -> "${list.size} dyes · Click to dye · Right-click a slot to clear it"
         }
         g.text(font, "§8$footer", rx + 4, y0 + winH - pad - 9, -1)
@@ -179,6 +201,8 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
         hovered?.let { e ->
             val lines = mutableListOf<Component>(Component.literal(e.name))
             if (e.helmet != null) lines += Component.literal("§8${DyePreview.skinsFor(e.helmet.name).size} skins")
+            if (e.helmet == null && e.dye == null && e.skinOf == null && hasLooks(e.id)) lines += Component.literal("§8${looks(e.id)} looks · Click to pick one")
+            if (e.skinOf != null && DyePreview.animated(e.id)) lines += Component.literal("§6Animated")
             e.dye?.let { lines += Component.literal("§8" + String.format("#%06X", it.color() and 0xFFFFFF) + if (it.animated) " §6Animated" else "") }
             g.setTooltipForNextFrame(font, lines, Optional.empty(), mouseX, mouseY)
         }
@@ -205,8 +229,22 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
 
     private fun set(s: EquipmentSlot, c: DyePreview.Choice) { DyePreview.preview?.set(s, c) }
 
+    /** Number of looks a skin can swap between (its default included); 1 = none to pick. */
+    private fun looks(skin: String) = DyePreview.variants(skin).let { if (skin in it) it.size else it.size + 1 }
+    private fun hasLooks(skin: String) = looks(skin) > 1
+
     private fun pick(e: Entry) {
         if (e.helmet != null) { helmet = e.helmet; scroll = 0; search.setValue(""); return }
+        if (e.skinOf != null) {
+            set(EquipmentSlot.HEAD, DyePreview.Choice(null, e.skinOf, e.id.takeIf { it != e.skinOf }))
+            return
+        }
+        if (e.dye == null && hasLooks(e.id)) {
+            // Wear it (keeping a look already picked for it) and list its looks.
+            val c = choice(EquipmentSlot.HEAD)
+            if (c.skin != e.id) set(EquipmentSlot.HEAD, DyePreview.Choice(null, e.id))
+            variantsOf = e.id; scroll = 0; search.setValue(""); return
+        }
         if (e.dye == null) {
             // A skin replaces the helmet, so its dye goes.
             val c = choice(EquipmentSlot.HEAD)
@@ -245,7 +283,8 @@ class DyePreviewScreen : Screen(Component.literal("Dye Preview")) {
             tx += w + 2
         }
         if (tab == Tab.SKINS && helmet != null && mx in rx + 2 until rx + 2 + font.width("< Back") && my in y0 + 20 until y0 + 34) {
-            helmet = null; scroll = 0; return true
+            if (variantsOf != null) variantsOf = null else helmet = null
+            scroll = 0; return true
         }
         if (mx in rx until rx + rw && my in gridY until gridY + gridH) {
             val col = (mx - rx - 2) / cellW

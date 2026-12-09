@@ -89,7 +89,7 @@ object KuudraP5Timer : Module(
     private val dangerSound by BooleanSetting("Danger Sound", true, desc = "Plays a sound when the ground below you becomes a warning block (you step onto one, or one appears under you).")
     private val loggingSection by SectionSetting("Logging")
     private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
-    val recordHitbox by BooleanSetting("Record Hitbox", true, desc = "Logs to config/feet/kuudra-hitbox-log.jsonl: in P5, arrow hit sounds near Kuudra (where arrows really hit him); in any phase, each Last Breath arrow and shot (arrow check vs ferocity sound).")
+    val recordHitbox by BooleanSetting("Record Hitbox", true, desc = "Logs to config/feet/kuudra-hitbox-log.jsonl: in P5, arrow hit sounds near Kuudra (where arrows really hit him); in any phase, each Last Breath arrow and shot (arrow check vs ferocity sound) and arrow hit sounds while your Last Breath arrow flies.")
 
     private const val THRESHOLD = 0.2501f
     private const val CANCEL_BELOW = 0.249f

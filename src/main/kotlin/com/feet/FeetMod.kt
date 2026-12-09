@@ -10,6 +10,7 @@ import com.feet.utils.ServerUtils
 import com.feet.utils.handlers.TickTasks
 import com.feet.utils.render.ItemStateRenderer
 import com.feet.utils.render.NoDepthFeatureRenderer
+import com.feet.utils.skyblock.SkyblockProfile
 import com.feet.utils.ui.widget.CustomGUIImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -69,7 +70,7 @@ object FeetMod : ClientModInitializer {
 
         listOf(
             this, TickTasks, ServerUtils, EventDispatcher,
-            IrisCompatability, ModuleManager, CustomGUIImpl,
+            IrisCompatability, ModuleManager, CustomGUIImpl, SkyblockProfile,
         ).forEach { EventBus.subscribe(it) }
         // Dungeon trackers (LocationUtils, DungeonState, WorldScan, OdinWaypointReader) are started
         // on demand by DungeonTracking while a feature that needs them is enabled.
