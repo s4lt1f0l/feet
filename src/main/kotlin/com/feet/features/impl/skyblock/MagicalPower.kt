@@ -26,6 +26,7 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.ItemStack
 import java.io.File
 import java.net.URI
 import java.util.Optional
@@ -70,6 +71,7 @@ object MagicalPower : Module(
     // ---- Owned accessories, per profile ----
 
     private class Owned(val id: String = "", val tier: String = "COMMON", val recombed: Boolean = false)
+    /** Page 0 = accessories moved into the bag while it was open, until the page they landed on is scanned. */
     private class Bag(val pageCount: Int = 0, val pages: MutableMap<Int, List<Owned>> = mutableMapOf())
     private class Saved(val bags: MutableMap<String, Bag> = mutableMapOf())
 
@@ -92,6 +94,8 @@ object MagicalPower : Module(
     private var rankKey: Any? = null
     private var scroll = 0
     private var frames = 0
+    /** Accessories in your inventory (+ cursor) at the last update while the bag was open: id → (count, stack info). */
+    private var lastInv: Map<String, Pair<Int, Owned>>? = null
 
     /** Panel position from the last frame (screen coordinates); null = not drawn. */
     private class Box(val screen: Screen, val x: Int, val y: Int, val w: Int, val h: Int, val listY: Int, val visible: Int)
@@ -106,6 +110,7 @@ object MagicalPower : Module(
             NeuRepo.ensureLoaded()
             scroll = 0
             frames = 0
+            lastInv = null
             // Tooltips must be queued before the screen draws; panel right after the background (under the container).
             ScreenEvents.beforeExtract(screen).register { s, g, mx, my, _ -> if (enabled) { update(s); queueTooltip(s, g, mx, my) } }
             ScreenEvents.afterBackground(screen).register { s, g, mx, my, _ -> if (enabled) render(s, g, mx, my) }
@@ -152,6 +157,7 @@ object MagicalPower : Module(
     private fun update(screen: Screen) {
         if (++frames % 10 != 1) return
         scan(screen)
+        trackMoves(screen)
         val key = listOf(bag.pages.hashCode(), SkyblockProfile.name, ItemPrices.lastUpdate, NeuRepo.items, ItemPrices.accessories, showRecomb, showUnbuyable)
         if (key != rankKey && ItemPrices.accessories.isNotEmpty() && NeuRepo.items.isNotEmpty()) {
             rankKey = key
@@ -167,20 +173,53 @@ object MagicalPower : Module(
         val acc = ItemPrices.accessories
         if (acc.isEmpty()) return
         val found = (0 until (slots.size - 36).coerceAtLeast(0)).mapNotNull { i ->
-            val stack = slots[i].item
-            val id = stack.itemId.takeIf { it in acc } ?: return@mapNotNull null
-            val recombed = stack.customData.getInt("rarity_upgrades").orElse(0) > 0
-            val tier = stack.loreString.asReversed().firstNotNullOfOrNull { rarityRegex.find(it.noControlCodes)?.groupValues?.get(1) }
-                ?.replace(' ', '_') ?: acc[id]!!.tier.let { if (recombed) nextTier(it) ?: it else it }
-            Owned(id, tier, recombed)
+            owned(slots[i].item)
         }
         if (found.isEmpty()) return
         val old = bag
-        if (old.pageCount == count && old.pages[page]?.map { Triple(it.id, it.tier, it.recombed) } == found.map { Triple(it.id, it.tier, it.recombed) }) return
+        val ids = found.mapTo(HashSet()) { it.id }
+        val pending = old.pages[0].orEmpty()
+        if (old.pageCount == count && pending.none { it.id in ids } &&
+            old.pages[page]?.map { Triple(it.id, it.tier, it.recombed) } == found.map { Triple(it.id, it.tier, it.recombed) }) return
         // A different page count means the bag was upgraded: keep pages that still exist.
         val pages = old.pages.filterKeys { it <= count }.toMutableMap()
         pages[page] = found
+        // Moved-in accessories found on a real page now live there.
+        pending.filterNot { it.id in ids }.let { if (it.isEmpty()) pages.remove(0) else pages[0] = it }
         saved.bags[SkyblockProfile.name] = Bag(count, pages)
+        save()
+    }
+
+    private fun owned(stack: ItemStack): Owned? {
+        val info = ItemPrices.accessories[stack.itemId] ?: return null
+        val recombed = stack.customData.getInt("rarity_upgrades").orElse(0) > 0
+        val tier = stack.loreString.asReversed().firstNotNullOfOrNull { rarityRegex.find(it.noControlCodes)?.groupValues?.get(1) }
+            ?.replace(' ', '_') ?: info.tier.let { if (recombed) nextTier(it) ?: it else it }
+        return Owned(info.id, tier, recombed)
+    }
+
+    /**
+     * Hypixel can put an accessory you add on any page. One that leaves your inventory while the bag is open counts as
+     * owned right away (page 0) until its page is scanned; one that comes back to your inventory is dropped from page 0.
+     */
+    private fun trackMoves(screen: Screen) {
+        val inv = mc.player?.inventory ?: return
+        if (ItemPrices.accessories.isEmpty()) return
+        val now = HashMap<String, Pair<Int, Owned>>()
+        val stacks = (0 until inv.containerSize).map { inv.getItem(it) } + (screen as AbstractContainerScreen<*>).menu.carried
+        for (stack in stacks) {
+            val o = owned(stack) ?: continue
+            now[o.id] = ((now[o.id]?.first ?: 0) + stack.count) to o
+        }
+        val last = lastInv
+        lastInv = now
+        if (last == null) return
+        val b = saved.bags[SkyblockProfile.name] ?: return
+        val pending = b.pages[0].orEmpty().associateByTo(LinkedHashMap()) { it.id }
+        for ((id, p) in last) if ((now[id]?.first ?: 0) < p.first) pending[id] = p.second
+        for ((id, p) in now) if (p.first > (last[id]?.first ?: 0)) pending.remove(id)
+        if (pending.values.toList() == b.pages[0].orEmpty()) return
+        if (pending.isEmpty()) b.pages.remove(0) else b.pages[0] = pending.values.toList()
         save()
     }
 

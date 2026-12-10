@@ -1,5 +1,6 @@
 package com.feet
 
+import com.feet.utils.skyblock.PartyUtils
 import com.feet.commands.mainCommand
 import com.feet.commands.navigationCommand
 import com.feet.events.EventDispatcher
@@ -70,7 +71,7 @@ object FeetMod : ClientModInitializer {
 
         listOf(
             this, TickTasks, ServerUtils, EventDispatcher,
-            IrisCompatability, ModuleManager, CustomGUIImpl, SkyblockProfile,
+            IrisCompatability, ModuleManager, CustomGUIImpl, SkyblockProfile, PartyUtils,
         ).forEach { EventBus.subscribe(it) }
         // Dungeon trackers (LocationUtils, DungeonState, WorldScan, OdinWaypointReader) are started
         // on demand by DungeonTracking while a feature that needs them is enabled.

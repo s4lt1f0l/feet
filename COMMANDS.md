@@ -1,6 +1,6 @@
 ### THIS FILE LISTS INGAME COMMAND THAT THE MOD ADDS
 
-Feet 0.28.9. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
+Feet 0.33.1. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
 
 ## /feet
 
@@ -15,6 +15,27 @@ Feet 0.28.9. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`);
 | `/feet reset hud` | Resets all HUD positions. |
 | `/feet cps reset` | Resets the CPS Counter's max and average. |
 | `/feet reloadwaypoints` | Reloads dungeon waypoints from the Odin mod (Etherwarp Aim, Route Guide). |
+| `/feet pcmd` | Party Commands: shows mode and enabled `!` commands. |
+| `/feet pcmd run` | Runs the newest waiting `!pt` / `!w` / `!kick` (same as Run Key). |
+| `/feet pcmd clear` | Drops all waiting party commands. |
+| `/feet pcmd blacklist` | Lists players whose `!` commands are ignored. |
+| `/feet pcmd blacklist add <name>` | Ignores that player's `!` commands. |
+| `/feet pcmd blacklist remove <name>` | Un-ignores a player. |
+
+## Party chat `!` commands (Party Commands module)
+
+Typed in party chat by anyone not blacklisted (you included). **Leader** = only acts while you lead the party. **Click** = in Confirm mode waits for [Run] / Run Key; everything else is sent automatically (Hypixel ban risk).
+
+| Command | Action |
+|---|---|
+| `!coords` `!fps` `!ping` `!tps` `!location` `!holding` `!time` `!help` | Replies in party chat. |
+| `!cf` `!dice` `!8ball` | Coin flip / dice / 8-ball reply. `!boop <name>` boops. |
+| `!warp` / `!w` | `/p warp` — Leader, Click. |
+| `!pt [name]` / `!ptme` | `/p transfer` (sender if no name) — Leader, Click. |
+| `!kick <name>` / `!k` | `/p kick` — Leader, Click. |
+| `!allinv`, `!promote [name]`, `!demote [name]`, `!ko`, `!inv <name>`, `!reinvite` | Party management — Leader. |
+| `!e` `!f1`-`!f7` `!m1`-`!m7` `!t1`-`!t5` | `/joininstance` — Leader. Within Join Cooldown (30 s) of the party entering an instance: replies `Queue cooldown: Xs` instead. |
+| `!dt [reason]` / `!undt` | Downtime reminder shown at the end of the run. |
 
 ## /feetnav (alias /fnav)
 

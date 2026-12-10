@@ -11,6 +11,7 @@ import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
 import com.feet.features.impl.render.CpsCounter
 import com.feet.features.impl.skyblock.DyePreview
+import com.feet.features.impl.skyblock.PartyCommands
 
 val mainCommand = Commodore("feet") {
     runs {
@@ -39,6 +40,31 @@ val mainCommand = Commodore("feet") {
                 val module = ModuleManager.modules[moduleName.replace("_", " ")] ?: throw SyntaxException("Module not found.")
                 module.toggle()
                 modMessage("§aModule §f${module.name} §ahas been ${if (module.enabled) "enabled" else "disabled"}.")
+            }
+        }
+    }
+
+    literal("pcmd") {
+        runs { modMessage(PartyCommands.describe()) }
+        literal("run").runs { PartyCommands.runNewest() }
+        literal("clear").runs { PartyCommands.clearPending() }
+        literal("blacklist") {
+            runs {
+                val list = PartyCommands.blacklist
+                modMessage(if (list.isEmpty()) "§7Party command blacklist is empty." else "§7Blacklist: §f" + list.sorted().joinToString(", "))
+            }
+            literal("add").executable {
+                param("name")
+                runs { name: String ->
+                    if (name.length !in 1..16) throw SyntaxException("Name must be 1-16 characters.")
+                    modMessage(if (PartyCommands.setBlacklisted(name, true)) "§aBlacklisted §f$name§a: their ! commands are ignored." else "§7$name is already blacklisted.")
+                }
+            }
+            literal("remove").executable {
+                param("name") { suggests { PartyCommands.blacklist.toList() } }
+                runs { name: String ->
+                    modMessage(if (PartyCommands.setBlacklisted(name, false)) "§aRemoved §f$name §afrom the blacklist." else "§7$name is not blacklisted.")
+                }
             }
         }
     }
