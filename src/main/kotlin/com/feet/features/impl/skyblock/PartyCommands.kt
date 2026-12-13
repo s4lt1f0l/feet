@@ -54,7 +54,7 @@ object PartyCommands : Module(
 
     private val requeueSection by DropdownSetting("Auto Requeue", desc = "Starts the next run by itself when a run ends. Automation: Hypixel ban risk.")
     private val requeueDungeon by BooleanSetting("Requeue Dungeon", false, desc = "Sends /instancerequeue after '> EXTRA STATS <'.").withDependency { requeueSection }
-    private val requeueKuudra by BooleanSetting("Requeue Kuudra", false, desc = "Sends /instancerequeue after Elle's end-of-run line.").withDependency { requeueSection }
+    private val requeueKuudra by BooleanSetting("Requeue Kuudra", false, desc = "Sends /instancerequeue after Kuudra's 'Click HERE to re-queue' line.").withDependency { requeueSection }
     private val requeueDelay by NumberSetting("Requeue Delay", 2, 0..30, 1, desc = "Seconds after the run ends.", unit = "s").withDependency { requeueSection }
     private val stopOnLeave by BooleanSetting("Stop On Leave", true, desc = "No requeue if someone left or was kicked during the run.").withDependency { requeueSection }
 
@@ -70,11 +70,12 @@ object PartyCommands : Module(
     private val invite by BooleanSetting("Invite", true, desc = "!inv <name> → /p invite (leader).").withDependency { showCommands }
     private val reinvite by BooleanSetting("Reinvite", true, desc = "!reinvite → invites the sender again after 5 s (leader).").withDependency { showCommands }
     private val queue by BooleanSetting("Queue", true, desc = "!e !f1-7 !m1-7 !t1-5 → /joininstance (leader).").withDependency { showCommands }
-    private val downtime by BooleanSetting("Downtime", true, desc = "!dt [reason] / !undt → reminder at the end of the run.").withDependency { showCommands }
+    private val downtime by BooleanSetting("Downtime", true, desc = "!dt [reason] → skips the next auto requeue and shows a reminder when the run ends. Clears itself after that one run.").withDependency { showCommands }
 
     private val partyMessage = Regex("""^Party > (?:\[[^]]*?] ?)?(\w{1,16})(?: [ቾ⚒])?: ?(.+)$""")
     private val dungeonEnd = Regex("""> EXTRA STATS <""")
-    private val kuudraEnd = Regex("""^\[NPC] Elle: Good job everyone\. A hard fought battle come to an end\.""")
+    // Elle's "Good job everyone" line only shows in some runs; Hypixel's re-queue line ends every completed run.
+    private val kuudraEnd = Regex("""Click HERE to re-queue into Kuudra's Hollow!""")
     // Odin: "[MVP+] Name entered MM The Catacombs, Floor VII!". Kuudra line unverified.
     private val instanceEnter = Regex("""\w{1,16} entered (?:MM )?(?:The Catacombs|Kuudra)""")
 
@@ -154,6 +155,7 @@ object PartyCommands : Module(
 
     // ---- Downtime ----
     private val dtReasons = LinkedHashMap<String, String>()
+    private val dtCommands = setOf("downtime", "dt")
 
     private fun enabledCommands(): List<String> = buildList {
         if (info) addAll(listOf("coords", "fps", "ping", "tps", "location", "holding", "time", "help"))
@@ -162,7 +164,7 @@ object PartyCommands : Module(
         if (allInvite) add("allinv"); if (promoteDemote) addAll(listOf("promote", "demote"))
         if (kickOffline) add("ko"); if (invite) add("inv"); if (reinvite) add("reinvite")
         if (queue) addAll(listOf("f1-7", "m1-7", "t1-5", "e"))
-        if (downtime) addAll(listOf("dt", "undt"))
+        if (downtime) add("dt")
     }
 
     fun describe(): String = "§7Mode: §f$mode§7. Commands: §f!" + enabledCommands().joinToString(" §7!§f")
@@ -175,7 +177,10 @@ object PartyCommands : Module(
             if (kuudraEnd.containsMatchIn(message)) return@on onRunEnd(requeueKuudra)
             val match = partyMessage.find(message) ?: return@on
             val (sender, text) = match.destructured
-            if (!text.startsWith("!") || sender.lowercase() in blacklist) return@on
+            if (!text.startsWith("!")) return@on
+            // Blacklisted players can still ask for downtime: a lost !dt means an unwanted requeue.
+            val cmd = text.drop(1).substringBefore(' ').lowercase()
+            if (sender.lowercase() in blacklist && cmd !in dtCommands) return@on
             handle(sender, text.trim())
         }
 
@@ -242,7 +247,6 @@ object PartyCommands : Module(
                 dtReasons[sender] = words.drop(1).joinToString(" ").ifBlank { "no reason given" }
                 modMessage("§aDowntime reminder set for §6$sender§a: §f${dtReasons[sender]}")
             }
-            "undowntime", "undt" -> if (downtime && dtReasons.remove(sender) != null) modMessage("§aDowntime reminder removed for §6$sender§a.")
 
             // Queue (leader)
             else -> if (queue && leader) instanceFor(cmd)?.let { joinInstance(it) }

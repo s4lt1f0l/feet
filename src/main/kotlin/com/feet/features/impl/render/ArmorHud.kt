@@ -17,6 +17,8 @@ object ArmorHud : Module(
     description = "Shows your worn armor pieces with their names."
 ) {
     private val layout by SelectorSetting("Layout", Layout.VERTICAL, "Stack pieces top to bottom or in a row.")
+    private val align by SelectorSetting("Align", Align.RIGHT, "Vertical layout: icons in a column on the left (names after) or on the right (names before).")
+        .withDependency { layout == Layout.VERTICAL }
     private val showNames by BooleanSetting("Show Names", true, desc = "Item name next to each icon.")
     private val background by BooleanSetting("Background", false, desc = "Dark box behind the HUD.")
     private val backgroundColor by ColorSetting("Background Color", Color(0, 0, 0, 0.45f), allowAlpha = true, desc = "Color of the box.")
@@ -25,6 +27,12 @@ object ArmorHud : Module(
     @Suppress("unused")
     private enum class Layout(private val label: String) {
         VERTICAL("Vertical"), HORIZONTAL("Horizontal");
+        override fun toString() = label
+    }
+
+    @Suppress("unused")
+    private enum class Align(private val label: String) {
+        LEFT("Left"), RIGHT("Right");
         override fun toString() = label
     }
 
@@ -52,9 +60,18 @@ object ArmorHud : Module(
         var x = pad
         var y = pad
         stacks.forEachIndexed { i, stack ->
-            if (!stack.isEmpty) item(stack, x, y)
-            names[i]?.let { text(it, x + ICON + GAP, y + (ICON - mc.font.lineHeight) / 2 + 1) }
-            if (vertical) y += ICON + GAP else x += cellW[i] + GAP * 2
+            val textY = y + (ICON - mc.font.lineHeight) / 2 + 1
+            if (vertical) { // icons in one column; Right: names right-aligned to their left, Left: names after them
+                val right = align == Align.RIGHT
+                val iconX = if (right) w - pad - ICON else pad
+                if (!stack.isEmpty) item(stack, iconX, y)
+                names[i]?.let { text(it, if (right) iconX - GAP - mc.font.width(it) else iconX + ICON + GAP, textY) }
+                y += ICON + GAP
+            } else {
+                if (!stack.isEmpty) item(stack, x, y)
+                names[i]?.let { text(it, x + ICON + GAP, textY) }
+                x += cellW[i] + GAP * 2
+            }
         }
         w to h
     }

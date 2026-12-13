@@ -23,7 +23,9 @@ object PartyUtils {
     private val leaderRejoined = Regex("^The party leader $NAME has rejoined\\.$")
     private val memberFormat = Regex("^$NAME$")
     private val partyWith = Regex("^You'll be partying with: (.+)$")
-    private val queuedInFinder = Regex("^Party Finder > Your party has been queued in the dungeon finder!$")
+    private val queuedInFinder = Regex("^Party Finder > Your party has been queued in the (?:dungeon|party) finder!$")
+    /** Only the leader can start a run: "[MVP+] Name entered Kuudra's Hollow, Infernal Tier!" / "... entered The Catacombs, Floor VII!" (bordered, multi-line). */
+    private val enteredInstance = Regex("(\\w{1,16}) entered (?:MM )?(?:The Catacombs|Kuudra's Hollow)")
     private val dungeonJoin = Regex("^Party Finder > (\\w{1,16}) joined the dungeon group! \\((\\w+) Level (\\d+)\\)$")
     private val kuudraJoin = Regex("^Party Finder > $NAME joined the group! \\(Combat Level (\\d+)\\)$")
     private val membersList = Regex("^Party (Leader|Moderators|Members): (.+)$")
@@ -95,6 +97,8 @@ object PartyUtils {
                 if (partyLeader == null) partyLeader = it.groupValues[2]
                 return@on
             }
+
+            enteredInstance.find(message)?.let { partyLeader = it.groupValues[1]; return@on }
 
             if (queuedInFinder.matches(message)) {
                 val self = selfName() ?: return@on

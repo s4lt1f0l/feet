@@ -57,7 +57,7 @@ object MagicalPower : Module(
     private val EXCLUDED = setOf("RIFT_PRISM")
 
     private val RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "DIVINE")
-    private val MP = mapOf("COMMON" to 3, "UNCOMMON" to 5, "RARE" to 8, "EPIC" to 12, "LEGENDARY" to 16, "MYTHIC" to 22, "SPECIAL" to 3, "VERY_SPECIAL" to 5)
+    private val MP = mapOf("COMMON" to 3, "UNCOMMON" to 5, "RARE" to 8, "EPIC" to 12, "LEGENDARY" to 16, "MYTHIC" to 22, "SPECIAL" to 0, "VERY_SPECIAL" to 0)
     private val COLORS = mapOf(
         "COMMON" to "§f", "UNCOMMON" to "§a", "RARE" to "§9", "EPIC" to "§5", "LEGENDARY" to "§6", "MYTHIC" to "§d",
         "DIVINE" to "§b", "SPECIAL" to "§c", "VERY_SPECIAL" to "§c",
@@ -66,14 +66,18 @@ object MagicalPower : Module(
     /** Hypixel writes "(1/6) Accessory Bag"; older / other formats "Accessory Bag (1/6)" or plain "Accessory Bag". */
     private val titleRegex = Regex("^(?:\\((\\d+)/(\\d+)\\) )?Accessory Bag(?: \\((\\d+)/(\\d+)\\))?$")
     private val rarityRegex = Regex("\\b(VERY SPECIAL|SPECIAL|DIVINE|MYTHIC|LEGENDARY|EPIC|RARE|UNCOMMON|COMMON)\\b.*ACCESSORY")
+    private val powerRegex = Regex("Accessory Power: \\+([\\d,]+)")
+    private val totalRegex = Regex("(?:Magical|Accessory) Power:? \\+?([\\d,]+)")
     private val markupRegex = Regex("\\{(\\w+):([^}|]+)(?:\\|([^}]*))?}")
 
     // ---- Owned accessories, per profile ----
 
-    private class Owned(val id: String = "", val tier: String = "COMMON", val recombed: Boolean = false)
+    /** mp = "Accessory Power: +N" read from the item's lore (includes bonuses like the Abicase's contacts); -1 = not read. */
+    private class Owned(val id: String = "", val tier: String = "COMMON", val recombed: Boolean = false, val mp: Int = -1)
     /** Page 0 = accessories moved into the bag while it was open, until the page they landed on is scanned. */
     private class Bag(val pageCount: Int = 0, val pages: MutableMap<Int, List<Owned>> = mutableMapOf())
-    private class Saved(val bags: MutableMap<String, Bag> = mutableMapOf())
+    /** totals = Hypixel's own Magical Power per profile, read from the bag menu's stats item. */
+    private class Saved(val bags: MutableMap<String, Bag> = mutableMapOf(), val totals: MutableMap<String, Int> = mutableMapOf())
 
     private val file = File(FeetMod.configFile, "accessory-bag.json")
     private val gson = Gson()
@@ -157,6 +161,7 @@ object MagicalPower : Module(
     private fun update(screen: Screen) {
         if (++frames % 10 != 1) return
         scan(screen)
+        readTotal(screen)
         trackMoves(screen)
         val key = listOf(bag.pages.hashCode(), SkyblockProfile.name, ItemPrices.lastUpdate, NeuRepo.items, ItemPrices.accessories, showRecomb, showUnbuyable)
         if (key != rankKey && ItemPrices.accessories.isNotEmpty() && NeuRepo.items.isNotEmpty()) {
@@ -180,7 +185,7 @@ object MagicalPower : Module(
         val ids = found.mapTo(HashSet()) { it.id }
         val pending = old.pages[0].orEmpty()
         if (old.pageCount == count && pending.none { it.id in ids } &&
-            old.pages[page]?.map { Triple(it.id, it.tier, it.recombed) } == found.map { Triple(it.id, it.tier, it.recombed) }) return
+            old.pages[page]?.map { listOf(it.id, it.tier, it.recombed, it.mp) } == found.map { listOf(it.id, it.tier, it.recombed, it.mp) }) return
         // A different page count means the bag was upgraded: keep pages that still exist.
         val pages = old.pages.filterKeys { it <= count }.toMutableMap()
         pages[page] = found
@@ -190,12 +195,26 @@ object MagicalPower : Module(
         save()
     }
 
+    /** Hypixel's total from the bag menu's stats item (largest "Magical/Accessory Power" number on a non-accessory). */
+    private fun readTotal(screen: Screen) {
+        val slots = (screen as AbstractContainerScreen<*>).menu.slots
+        val total = (0 until (slots.size - 36).coerceAtLeast(0)).maxOfOrNull { i ->
+            val stack = slots[i].item
+            if (stack.isEmpty || stack.itemId in ItemPrices.accessories) return@maxOfOrNull 0
+            stack.loreString.maxOfOrNull { totalRegex.find(it.noControlCodes)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() ?: 0 } ?: 0
+        } ?: 0
+        if (total <= 0 || saved.totals[SkyblockProfile.name] == total) return
+        saved.totals[SkyblockProfile.name] = total
+        save()
+    }
+
     private fun owned(stack: ItemStack): Owned? {
         val info = ItemPrices.accessories[stack.itemId] ?: return null
         val recombed = stack.customData.getInt("rarity_upgrades").orElse(0) > 0
         val tier = stack.loreString.asReversed().firstNotNullOfOrNull { rarityRegex.find(it.noControlCodes)?.groupValues?.get(1) }
             ?.replace(' ', '_') ?: info.tier.let { if (recombed) nextTier(it) ?: it else it }
-        return Owned(info.id, tier, recombed)
+        val mp = stack.loreString.firstNotNullOfOrNull { powerRegex.find(it.noControlCodes)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() } ?: -1
+        return Owned(info.id, tier, recombed, mp)
     }
 
     /**
@@ -231,12 +250,15 @@ object MagicalPower : Module(
 
     private fun mpOf(id: String, tier: String): Int = (MP[tier] ?: 0) * if (id == "HEGEMONY_ARTIFACT") 2 else 1
 
+    /** Owned accessory: its lore value when read, else rarity math. */
+    private fun mpOf(o: Owned): Int = if (o.mp >= 0) o.mp else mpOf(o.id, o.tier)
+
     private fun rank() {
         val acc = ItemPrices.accessories
         val ups = NeuRepo.talismanUpgrades
         val ignored = NeuRepo.ignoredTalismans
         val owned = HashMap<String, Owned>()
-        for (o in bag.pages.values.flatten()) if (owned[o.id].let { it == null || mpOf(o.id, o.tier) > mpOf(it.id, it.tier) }) owned[o.id] = o
+        for (o in bag.pages.values.flatten()) if (owned[o.id].let { it == null || mpOf(o) > mpOf(it) }) owned[o.id] = o
 
         // Families: every accessory linked by talisman_upgrades shares one root; only the best owned one counts.
         val parent = HashMap<String, String>()
@@ -252,9 +274,9 @@ object MagicalPower : Module(
         for (o in owned.values) {
             if (o.id in ignored) continue
             val r = root(o.id)
-            if (best[r].let { it == null || mpOf(o.id, o.tier) > mpOf(it.id, it.tier) }) best[r] = o
+            if (best[r].let { it == null || mpOf(o) > mpOf(it) }) best[r] = o
         }
-        totalMp = best.values.sumOf { mpOf(it.id, it.tier) }
+        totalMp = best.values.sumOf { mpOf(it) }
 
         val sharedMemo = HashMap<String, Price?>()
         val priced = ArrayList<Row>()
@@ -262,10 +284,11 @@ object MagicalPower : Module(
         for (info in acc.values) {
             val id = info.id
             if (id in owned || id in ignored || id in EXCLUDED) continue
-            if (ups[id].orEmpty().any { it in owned }) continue // a higher tier is owned
+            if (id !in NeuRepo.items) continue // unknown to NEU = unreleased placeholder (e.g. Argofay Trinket)
+            if (ups[id].orEmpty().any { h -> h in owned && mpOf(h, acc[h]?.tier ?: "") >= mpOf(id, info.tier) }) continue // a higher tier is owned
             val r = root(id)
             val have = best[r]
-            val gain = mpOf(id, info.tier) - (have?.let { mpOf(it.id, it.tier) } ?: 0)
+            val gain = mpOf(id, info.tier) - (have?.let { mpOf(it) } ?: 0)
             if (gain <= 0) continue
             val free = owned.keys.filterTo(HashSet()) { root(it) == r }
             val price = cost(id, free, if (free.isEmpty()) sharedMemo else HashMap(), 0, HashSet())
@@ -304,6 +327,7 @@ object MagicalPower : Module(
                 val (source, outCount) = when (recipe) {
                     is NeuRecipe.Crafting -> "Craft" to recipe.output.count
                     is NeuRecipe.Forge -> "Forge" to recipe.output.count
+                    is NeuRecipe.Anvil -> "Anvil" to recipe.output.count
                     is NeuRecipe.NpcShop -> "NPC" to recipe.result.count
                     is NeuRecipe.Trade -> "Trade" to recipe.result.count
                     else -> continue
@@ -332,7 +356,7 @@ object MagicalPower : Module(
     // ---- Panel ----
 
     private fun header(): List<String> = buildList {
-        add("§d§lMagical Power §7· §f$totalMp MP")
+        add("§d§lMagical Power §7· §f${saved.totals[SkyblockProfile.name] ?: totalMp} MP")
         val b = bag
         val missing = (1..b.pageCount).filter { it !in b.pages }
         if (missing.isNotEmpty()) add("§cOpen bag page ${missing.joinToString(", ")}")

@@ -71,6 +71,9 @@ sealed class NeuRecipe {
         override val outputs get() = listOf(output)
         override val inputs get() = listOf(input) + items
     }
+    class Anvil(override val inputs: List<Ingredient>, val output: Ingredient) : NeuRecipe() {
+        override val outputs get() = listOf(output)
+    }
 }
 
 object NeuRepo {
@@ -166,6 +169,14 @@ object NeuRepo {
                 if (name.endsWith("/constants/misc.json")) runCatching {
                     val misc = zip.getInputStream(entry).reader(Charsets.UTF_8).use { JsonParser.parseReader(it).asJsonObject }
                     upgrades = misc.getAsJsonObject("talisman_upgrades")?.entrySet()?.associate { (k, v) -> k to v.asJsonArray.map { it.asString } }.orEmpty()
+                    if ("POWDER_OF_THE_PEOPLE" in upgrades) {
+                        upgrades = upgrades.toMutableMap().apply {
+                            remove("POWDER_OF_THE_PEOPLE")
+                            put("POWDER_OF_ONE", listOf("POWDER_OF_THE_FEW", "POWDER_OF_THE_MANY", "POWDER_OF_THE_PEOPLE"))
+                            put("POWDER_OF_THE_FEW", listOf("POWDER_OF_THE_MANY", "POWDER_OF_THE_PEOPLE"))
+                            put("POWDER_OF_THE_MANY", listOf("POWDER_OF_THE_PEOPLE"))
+                        }
+                    }
                     ignored = misc.getAsJsonArray("ignored_talisman")?.map { it.asString }?.toSet().orEmpty()
                 }
                 if (name.endsWith("/constants/animatedskulls.json")) runCatching {
@@ -183,6 +194,12 @@ object NeuRepo {
                 newItems[item.id] = item
                 runCatching { readRecipes(item.id, json, recipes) }
             }
+        }
+        if ("POWDER_OF_THE_PEOPLE" in newItems && recipes.none { r -> r.outputs.any { it.id == "POWDER_OF_THE_PEOPLE" } }) {
+            recipes += NeuRecipe.Anvil(
+                listOf(Ingredient("POWDER_OF_THE_MANY", 1.0), Ingredient("DIVAN_POWDER_COATING", 1.0)),
+                Ingredient("POWDER_OF_THE_PEOPLE", 1.0),
+            )
         }
         val forIndex = HashMap<String, MutableList<NeuRecipe>>()
         val useIndex = HashMap<String, MutableList<NeuRecipe>>()
@@ -207,7 +224,7 @@ object NeuRepo {
     private fun readItem(o: JsonObject) = NeuItem(
         id = o["internalname"].asString,
         displayName = o["displayname"]?.asString ?: o["internalname"].asString,
-        lore = o.getAsJsonArray("lore")?.map { it.asString }.orEmpty(),
+        lore = LoreFixes.apply(o["internalname"].asString, o.getAsJsonArray("lore")?.map { it.asString }.orEmpty()),
         legacyItemId = o["itemid"]?.asString ?: "minecraft:stone",
         damage = o["damage"]?.asInt ?: 0,
         nbt = o["nbttag"]?.asString.orEmpty(),

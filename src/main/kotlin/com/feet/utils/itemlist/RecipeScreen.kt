@@ -72,6 +72,7 @@ class RecipeScreen private constructor(
         is NeuRecipe.Trade -> "Trade"
         is NeuRecipe.Drops -> "Drops · " + r.mobName.replace(Regex("§."), "")
         is NeuRecipe.KatUpgrade -> "Kat Upgrade · ${duration(r.seconds)} · ${formatCount(r.coins.toDouble())} coins"
+        is NeuRecipe.Anvil -> "Anvil"
     }
 
     private fun layout(r: NeuRecipe, x: Int, y: Int, g: GuiGraphicsExtractor) {
@@ -104,6 +105,10 @@ class RecipeScreen private constructor(
                 r.drops.forEachIndexed { i, (ing, chance) ->
                     slots += Slot(x + 24 + (i % 8) * 18, y + (i / 8) * 18, ing, if (chance.isNotEmpty()) "§7Chance: §e$chance" else null)
                 }
+            }
+            is NeuRecipe.Anvil -> {
+                r.inputs.forEachIndexed { i, ing -> slots += Slot(x + (i % 3) * 18, y + 18 + (i / 3) * 18, ing) }
+                arrow(y + 18); slots += Slot(arrowX + 20, y + 18, r.output)
             }
         }
     }
