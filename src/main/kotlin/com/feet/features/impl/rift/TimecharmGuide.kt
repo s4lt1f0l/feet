@@ -3,6 +3,7 @@ package com.feet.features.impl.rift
 import com.feet.FeetMod
 import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.clickgui.settings.impl.ColorSetting
+import com.feet.events.LevelEvent
 import com.feet.events.MessageEvent
 import com.feet.events.RenderExtractEvent
 import com.feet.events.TickEvent
@@ -12,6 +13,8 @@ import com.feet.features.impl.skyblock.Navigation
 import com.feet.utils.Color
 import com.feet.utils.itemId
 import com.feet.utils.navigation.IslandGraphs
+import com.feet.utils.navigation.NavigateAll
+import com.feet.utils.noControlCodes
 import com.feet.utils.render.BoxStyle
 import com.feet.utils.render.drawBeaconBeam
 import com.feet.utils.render.drawStyledBox
@@ -23,14 +26,16 @@ import com.feet.utils.skyblock.SkyblockProfile
 import com.feet.utils.skyblock.dungeon.DungeonTracking
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.io.File
 
 /**
  * Leads through all 8 Rift Timecharms ([TimecharmData]): HUD, marker and checklist. Steps tick themselves off from the
- * inventory and NPC chat lines; the rest by hand in the checklist. Progress is saved per profile.
+ * inventory, the Rift Ender Chest and NPC chat lines; the rest by hand in the checklist. Progress is saved per profile.
  */
 object TimecharmGuide : Module(
     name = "Timecharm Guide",
@@ -48,6 +53,7 @@ object TimecharmGuide : Module(
 
     private val marker by BooleanSetting("Marker", true, desc = "Marks the next step in the world. Hidden behind blocks.")
     private val color by ColorSetting("Color", Color(85, 255, 255, 1f), true, desc = "Marker color.")
+    private val autoPath by BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")
 
     private const val LINE = 10
     private const val HUD_WIDTH = 230
@@ -70,8 +76,14 @@ object TimecharmGuide : Module(
 
     // ---- progress, saved per profile ----
 
-    /** [done]: step ids and the item ids of secured charms. */
-    private class Progress(val done: MutableSet<String> = mutableSetOf())
+    /**
+     * [done]: step ids and the item ids of secured charms. [chest]: Rift Ender Chest page title -> item id -> count.
+     * Every parameter needs a default, or files saved by older versions stop loading.
+     */
+    private class Progress(
+        val done: MutableSet<String> = mutableSetOf(),
+        val chest: MutableMap<String, Map<String, Int>> = mutableMapOf(),
+    )
 
     private val gson = Gson()
     private val file = File(FeetMod.configFile, "timecharm-guide.json")
@@ -80,7 +92,8 @@ object TimecharmGuide : Module(
             gson.fromJson<MutableMap<String, Progress>>(file.readText(), object : TypeToken<MutableMap<String, Progress>>() {}.type)
         }.getOrNull() ?: mutableMapOf()
     }
-    private val done: MutableSet<String> get() = saved.getOrPut(SkyblockProfile.name) { Progress() }.done
+    private val progress: Progress get() = saved.getOrPut(SkyblockProfile.name) { Progress() }
+    private val done: MutableSet<String> get() = progress.done
 
     private fun save() {
         runCatching { file.writeText(gson.toJson(saved)) }.onFailure { FeetMod.logger.error("Saving Timecharm Guide progress failed", it) }
@@ -122,9 +135,32 @@ object TimecharmGuide : Module(
             selected = step
             updateHud()
         }
+        if (step.pos != null && LocationUtils.isCurrentArea(step.island) && Navigation.ensureEnabled()) startPath(step, track)
+    }
+
+    // ---- paths ----
+
+    /** Closer than this to a step's spot, no automatic path is needed. */
+    private const val NEARBY_SQ = 10.0 * 10.0
+
+    /** Steps that already had a path since the last world change, so a cancelled one doesn't come back. */
+    private val pathed = HashSet<String>()
+
+    /** [track]: ends the path as soon as [step] is no longer the current one. */
+    private fun startPath(step: Step, track: Boolean) {
+        pathed += step.id
+        IslandGraphs.pathFind(step.pos ?: return, step.title, condition = { !track || current()?.second === step })
+    }
+
+    /** Never replaces another path: the player's own route finishes first. */
+    private fun autoPath() {
+        if (!autoPath || !Navigation.enabled || IslandGraphs.currentIslandGraph == null) return
+        if (IslandGraphs.isNavigating || NavigateAll.currentlyNavigating) return
+        val step = current()?.second ?: return
         val pos = step.pos ?: return
-        if (!LocationUtils.isCurrentArea(step.island) || !Navigation.ensureEnabled()) return
-        IslandGraphs.pathFind(pos, step.title, condition = { !track || current()?.second === step })
+        if (step.id in pathed || !LocationUtils.isCurrentArea(step.island)) return
+        val player = mc.player ?: return
+        if (player.position().distanceToSqr(pos) < NEARBY_SQ) pathed += step.id else startPath(step, track = true)
     }
 
     // ---- detection ----
@@ -132,10 +168,34 @@ object TimecharmGuide : Module(
     private val securedRegex = Regex("""^RIFTASTIC! (?:\[[^]]+] )?(\w+) has secured (.+) into their gallery!""")
     private val gallerySlotRegex = Regex("""^This is the (.+)!$""")
 
+    /** Every item id the guide cares about. */
+    private val itemIds by lazy { TimecharmData.charms.flatMapTo(HashSet()) { charm -> charm.steps.flatMap { it.needs }.map { it.id } + charm.itemId } }
+
     private var items = emptyMap<String, Int>()
     private var tick = 0
 
-    fun owned(id: String): Int = items[id] ?: 0
+    private fun inChest(id: String): Int = progress.chest.values.sumOf { it[id] ?: 0 }
+
+    /** Inventory + Rift Ender Chest. */
+    fun owned(id: String): Int = (items[id] ?: 0) + inChest(id)
+
+    /**
+     * Remembers the open Rift Ender Chest page. Runs every tick: an item moved out just before closing would otherwise
+     * still be remembered here and count twice.
+     */
+    private fun scanChest() {
+        val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return
+        val title = screen.title.string.noControlCodes
+        if ("Ender Chest" !in title || !LocationUtils.isCurrentArea(Island.Rift)) return
+        val stacks = screen.menu.slots.filter { it.container !is Inventory }.map { it.item }
+        if (stacks.all { it.isEmpty }) return // contents not received yet
+        val counts = HashMap<String, Int>()
+        for (stack in stacks) if (stack.itemId in itemIds) counts.merge(stack.itemId, stack.count, Int::plus)
+        if (progress.chest[title] == counts) return
+        progress.chest[title] = counts
+        checkItems()
+        save()
+    }
 
     private fun checkItems() {
         val inventory = mc.player?.inventory ?: return
@@ -187,7 +247,8 @@ object TimecharmGuide : Module(
             addAll(wrap(step.title, "§e"))
             for (need in step.needs) {
                 val have = owned(need.id)
-                add(" ${if (have >= need.count) "§a" else "§c"}$have/${need.count} §7${need.name}")
+                val stored = inChest(need.id)
+                add(" ${if (have >= need.count) "§a" else "§c"}$have/${need.count} §7${need.name}" + if (stored > 0) " §8($stored in Ender Chest)" else "")
             }
             addAll(wrap(charm.gate, "§8"))
             step.tip?.split("\n")?.forEach { addAll(wrap(it, "§7")) }
@@ -210,10 +271,14 @@ object TimecharmGuide : Module(
 
     init {
         on<TickEvent.End> {
+            scanChest()
             if (++tick % 20 != 0) return@on
             checkItems()
             updateHud()
+            autoPath()
         }
+
+        on<LevelEvent.Load> { pathed.clear() }
 
         on<MessageEvent.Chat> { checkChat(message.trim()) }
 

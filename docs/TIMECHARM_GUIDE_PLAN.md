@@ -162,7 +162,7 @@ class TimecharmList {
 
 ---
 
-## Stage 2: Less manual work (0.36.1)
+## Stage 2: Less manual work (0.36.1) — built 2026-12-15, in-game checks open
 
 ### Task 2.1: Automatic path
 
@@ -170,19 +170,19 @@ class TimecharmList {
 
 **Consumes:** `goTo`'s `pathFind` call, `IslandGraphs.isNavigating`, `IslandGraphs.currentIslandGraph`, `NavigateAll.currentlyNavigating`
 
-- [ ] **Step 1:** `BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")`.
-- [ ] **Step 2:** In the 20-tick check, start the path to the current step when all are true: setting on, `Navigation.enabled` (no chat message if off), step has a `pos` on the current island, `currentIslandGraph != null`, nothing is navigating, and this step hasn't had a path since the last world load.
-- [ ] **Step 3:** Remember the step id when a path starts, from here or from `goTo`; clear it on `LevelEvent.Load`. So a path you cancel doesn't come back, and your own route always finishes first.
-- [ ] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
+- [x] **Step 1:** `BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")`.
+- [x] **Step 2:** In the 20-tick check, start the path to the current step when all are true: setting on, `Navigation.enabled` (no chat message if off), step has a `pos` on the current island, `currentIslandGraph != null`, nothing is navigating, and this step hasn't had a path since the last world load. Within 10 blocks of the spot, count it as done instead: several steps share a spot.
+- [x] **Step 3:** Remember the step id when a path starts, from here or from `goTo`; clear it on `LevelEvent.Load`. So a path you cancel doesn't come back, and your own route always finishes first.
+- [x] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
 
 ### Task 2.2: Rift Ender Chest
 
 **Files:** Modify `TimecharmGuide.kt`
 
-- [ ] **Step 1:** Add `val chest: MutableMap<String, Map<String, Int>> = mutableMapOf()` to `Progress`: container title → item id → count, so several pages add up. Keep a default for every constructor parameter so stage 1 files still load.
-- [ ] **Step 2:** In the 20-tick check, while on the Rift with a container open whose title contains `Ender Chest`, save the counts of its own slots (not the player inventory's), only for ids used by some `Need` or charm. Skip while all its slots are empty: the contents haven't arrived yet.
-- [ ] **Step 3:** `owned(id)` = inventory + all chest pages. The HUD adds `§8(N in Ender Chest)` to a need when N > 0, so you know to fetch them.
-- [ ] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
+- [x] **Step 1:** Add `val chest: MutableMap<String, Map<String, Int>> = mutableMapOf()` to `Progress`: container title → item id → count, so several pages add up. Keep a default for every constructor parameter so stage 1 files still load.
+- [x] **Step 2:** Every tick (not every 20: an item moved out just before closing would count twice), while on the Rift with a container open whose title contains `Ender Chest`, save the counts of its own slots (not the player inventory's), only for ids used by some `Need` or charm. Skip while all its slots are empty: the contents haven't arrived yet.
+- [x] **Step 3:** `owned(id)` = inventory + all chest pages. The HUD adds `§8(N in Ender Chest)` to a need when N > 0, so you know to fetch them.
+- [x] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
 
 **In-game checks, stage 2:**
 1. Finish a step: the path to the next one starts by itself.
