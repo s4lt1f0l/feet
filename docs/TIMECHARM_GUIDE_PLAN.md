@@ -194,7 +194,7 @@ class TimecharmList {
 
 ---
 
-## Stage 3: Hypixel API (0.36.2)
+## Stage 3: Hypixel API (0.36.2) — built 2026-12-15, in-game checks open
 
 ### Task 3.1: Shared profile request
 
@@ -202,9 +202,9 @@ class TimecharmList {
 
 **Produces:** `object HypixelProfiles { fun fetch(uuid: String): JsonArray }` (blocking, throws on any failure)
 
-- [ ] **Step 1:** Move the request from `KuudraPetLookup.read` into `fetch`: proxy URL, client, timeouts, `User-Agent: Feet`, status and `success` checks. Returns `profiles`.
-- [ ] **Step 2:** `KuudraPetLookup.read` calls it and is otherwise unchanged.
-- [ ] **Step 3:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
+- [x] **Step 1:** Move the request from `KuudraPetLookup.read` into `fetch`: proxy URL, client, timeouts, `User-Agent: Feet`, status and `success` checks. Returns `profiles`.
+- [x] **Step 2:** `KuudraPetLookup.read` calls it and is otherwise unchanged.
+- [x] **Step 3:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
 
 ### Task 3.2: Import progress
 
@@ -217,14 +217,14 @@ class TimecharmList {
 ```kotlin
 object TimecharmApi {
     class Result(val secured: Set<String>, val done: Set<String>, val chest: Map<String, Int>)
-    fun read(uuid: String, profileName: String): Result   // call on Dispatchers.IO
+    fun read(profiles: JsonArray, uuid: String, profileName: String): Result   // no network, testable outside the game
 }
 ```
 
-- [ ] **Step 1:** `BooleanSetting("Hypixel API", true, desc = "Imports your progress once per game start. Sends your UUID to hypixel.odtheking.com, like the Kuudra pet lookup.")`.
-- [ ] **Step 2:** When you're on the Rift with the setting on, fetch once per game session and profile on `Dispatchers.IO`; apply the result with `mc.execute`. On failure log one line and don't retry; everything else keeps working.
-- [ ] **Step 3:** Pick the profile whose `cute_name` equals `profileName`, else the one with `selected == true`. Then `members[uuid]`.
-- [ ] **Step 4:** Read these. Every field can be missing (new player or API setting off): skip it silently.
+- [x] **Step 1:** `BooleanSetting("Hypixel API", true, desc = "Imports your progress once per game start. Sends your UUID to hypixel.odtheking.com, like the Kuudra pet lookup.")`.
+- [x] **Step 2:** When you're on the Rift with the setting on, fetch once per game session and profile on `Dispatchers.IO`; apply the result with `mc.execute`. On failure log one line and don't retry; everything else keeps working.
+- [x] **Step 3:** Pick the profile whose `cute_name` equals `profileName`, else the one with `selected == true`. Then `members[uuid]`.
+- [x] **Step 4:** Read these. Every field can be missing (new player or API setting off): skip it silently.
 
 | Field in `member` | Effect |
 |---|---|
@@ -238,9 +238,9 @@ object TimecharmApi {
 | `slayer.slayer_bosses.vampire.claimed_levels.level_3` | `7.slayer` |
 | `rift.inventory.ender_chest_contents.data` | Item counts, see step 5 |
 
-- [ ] **Step 5:** Decode the Ender Chest: Base64 → `NbtIo.readCompressed(stream, NbtAccounter.defaultQuota())` → list `i` → per item `tag.ExtraAttributes.id` and `Count`. Keep only ids used by some `Need` or charm.
-- [ ] **Step 6:** Only ever add to `done` and secured charms. Store the chest counts in `Progress.chest` under the key `api`, but only if no real page is stored; saving a real page removes `api`. Otherwise the same items would count twice.
-- [ ] **Step 7:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
+- [x] **Step 5:** Decode the Ender Chest: Base64 → `NbtIo.readCompressed(stream, NbtAccounter.defaultQuota())` → list `i` → per item `tag.ExtraAttributes.id` and `Count`. Keep only ids used by some `Need` or charm. An unreadable chest is logged and skipped; the rest of the import stays.
+- [x] **Step 6:** Only ever add to `done` and secured charms. Store the chest counts in `Progress.chest` under the key `api`, but only if no real page is stored; saving a real page removes `api`. Otherwise the same items would count twice.
+- [x] **Step 7:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
 
 The player inventory isn't read from the API: on the Rift the game already shows it, and newer.
 

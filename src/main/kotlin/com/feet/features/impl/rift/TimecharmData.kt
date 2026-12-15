@@ -238,4 +238,7 @@ object TimecharmData {
             ),
         ),
     )
+
+    /** Every item id the guide cares about. */
+    val itemIds: Set<String> = charms.flatMapTo(HashSet()) { charm -> charm.steps.flatMap { it.needs }.map { it.id } + charm.itemId }
 }

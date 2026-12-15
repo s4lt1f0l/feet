@@ -20,12 +20,15 @@ import com.feet.utils.render.drawBeaconBeam
 import com.feet.utils.render.drawStyledBox
 import com.feet.utils.render.drawText
 import com.feet.utils.render.textDim
+import com.feet.utils.skyblock.HypixelProfiles
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
 import com.feet.utils.skyblock.SkyblockProfile
 import com.feet.utils.skyblock.dungeon.DungeonTracking
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Inventory
@@ -35,7 +38,7 @@ import java.io.File
 
 /**
  * Leads through all 8 Rift Timecharms ([TimecharmData]): HUD, marker and checklist. Steps tick themselves off from the
- * inventory, the Rift Ender Chest and NPC chat lines; the rest by hand in the checklist. Progress is saved per profile.
+ * inventory, the Rift Ender Chest, NPC chat lines and the Hypixel API; the rest by hand in the checklist. Progress is saved per profile.
  */
 object TimecharmGuide : Module(
     name = "Timecharm Guide",
@@ -54,6 +57,7 @@ object TimecharmGuide : Module(
     private val marker by BooleanSetting("Marker", true, desc = "Marks the next step in the world. Hidden behind blocks.")
     private val color by ColorSetting("Color", Color(85, 255, 255, 1f), true, desc = "Marker color.")
     private val autoPath by BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")
+    private val hypixelApi by BooleanSetting("Hypixel API", true, desc = "Imports your progress once per game start. Sends your UUID to hypixel.odtheking.com, like the Kuudra pet lookup.")
 
     private const val LINE = 10
     private const val HUD_WIDTH = 230
@@ -92,7 +96,8 @@ object TimecharmGuide : Module(
             gson.fromJson<MutableMap<String, Progress>>(file.readText(), object : TypeToken<MutableMap<String, Progress>>() {}.type)
         }.getOrNull() ?: mutableMapOf()
     }
-    private val progress: Progress get() = saved.getOrPut(SkyblockProfile.name) { Progress() }
+    private fun progressOf(profile: String): Progress = saved.getOrPut(profile) { Progress() }
+    private val progress: Progress get() = progressOf(SkyblockProfile.name)
     private val done: MutableSet<String> get() = progress.done
 
     private fun save() {
@@ -168,9 +173,6 @@ object TimecharmGuide : Module(
     private val securedRegex = Regex("""^RIFTASTIC! (?:\[[^]]+] )?(\w+) has secured (.+) into their gallery!""")
     private val gallerySlotRegex = Regex("""^This is the (.+)!$""")
 
-    /** Every item id the guide cares about. */
-    private val itemIds by lazy { TimecharmData.charms.flatMapTo(HashSet()) { charm -> charm.steps.flatMap { it.needs }.map { it.id } + charm.itemId } }
-
     private var items = emptyMap<String, Int>()
     private var tick = 0
 
@@ -190,10 +192,38 @@ object TimecharmGuide : Module(
         val stacks = screen.menu.slots.filter { it.container !is Inventory }.map { it.item }
         if (stacks.all { it.isEmpty }) return // contents not received yet
         val counts = HashMap<String, Int>()
-        for (stack in stacks) if (stack.itemId in itemIds) counts.merge(stack.itemId, stack.count, Int::plus)
+        for (stack in stacks) if (stack.itemId in TimecharmData.itemIds) counts.merge(stack.itemId, stack.count, Int::plus)
         if (progress.chest[title] == counts) return
+        progress.chest.remove(API_PAGE) // the real pages replace it
         progress.chest[title] = counts
         checkItems()
+        save()
+    }
+
+    /** Chest "page" holding the API's contents until a real page was seen. */
+    private const val API_PAGE = "api"
+
+    /** Profiles already looked up since the game started, failed ones included. */
+    private val fetched = HashSet<String>()
+
+    private fun importFromApi() {
+        if (!hypixelApi || !LocationUtils.isCurrentArea(Island.Rift)) return
+        val profile = SkyblockProfile.name
+        if (!fetched.add(profile)) return
+        val uuid = mc.user.profileId.toString().replace("-", "")
+        FeetMod.scope.launch(Dispatchers.IO) {
+            runCatching { TimecharmApi.read(HypixelProfiles.fetch(uuid), uuid, profile) }
+                .onSuccess { result -> mc.execute { apply(profile, result) } }
+                .onFailure { FeetMod.logger.error("Timecharm Guide: Hypixel API import failed", it) }
+        }
+    }
+
+    /** Only ever adds progress. */
+    private fun apply(profile: String, result: TimecharmApi.Result) {
+        val progress = progressOf(profile)
+        progress.done += result.secured
+        progress.done += result.done
+        if (progress.chest.keys.none { it != API_PAGE }) progress.chest[API_PAGE] = result.chest
         save()
     }
 
@@ -273,6 +303,7 @@ object TimecharmGuide : Module(
         on<TickEvent.End> {
             scanChest()
             if (++tick % 20 != 0) return@on
+            importFromApi()
             checkItems()
             updateHud()
             autoPath()

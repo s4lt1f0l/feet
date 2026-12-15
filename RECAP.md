@@ -1,6 +1,6 @@
 # Feet Mod — Project Memory
 
-- **Current Version**: **0.36.1** (built + installed 2026-12-15, not committed: Timecharm Guide stage 2). Last commit 0.36.0 (`2c4a0a7`, not pushed). Almost everything since 0.25.1 is **untested in game**.
+- **Current Version**: **0.36.2** (built + installed 2026-12-15, not committed: Timecharm Guide stage 3). Last commit 0.36.1 (`d8f4bac`; 0.36.0 and 0.36.1 not pushed). Almost everything since 0.25.1 is **untested in game**.
 - **Repo / Branch**: `feet-base` → `origin/feet-base` (`github.com/s4lt1f0l/feet`); pushed up to `3050f6e` (0.35.2, 2026-12-15). Update `COMMANDS.md` before a push.
 - **User TODOs** (`TODO.txt`, **never commit**): mute specific player.
 - Older detail (stats, coords, history): `git show 5cff24b:RECAP.md`, `git show 6359de1:RECAP.md`, `git show 62ae1ce:RECAP.md`
@@ -112,11 +112,11 @@
 ## Pending & Open Items
 
 1. **In-game testing**: almost everything since 0.25.1 (including 0.35.0 Armor Stacks, 0.33.20–21 wiki soulbound / families, 0.33.19 MP inherited recomb / family pruning, 0.33.17 Solo DPS HUD, 0.33.x LB HP/spawn matching, LoreFixes, MP lore/total/Powder Anvil, Party Finder leader & `!dt`, Armor HUD alignment).
-2. **Timecharm Guide (stages 1–2 built: 0.36.0 core, 0.36.1 auto path + Rift Ender Chest; untested in game)**: plan + step tables + open in-game checks in `docs/TIMECHARM_GUIDE_PLAN.md` (`.old.md` = first draft, known mistakes). Next: 3 Hypixel API (0.36.2), 4 side panel (0.36.3), 5 Blood Effigies + Shen button numbers (0.36.4), 6 Rift Guide import (0.36.5, needs user screenshots of a finished + unfinished task). Not planned: live Rift Time vs gates, recipe clicks, Ubik, Breach.
-   - Code: `features/impl/rift/Timecharm{Data,Guide,List,Screen}.kt`; `config/feet/timecharm-guide.json` per profile (`done` step ids, never rename; `chest` page title → id → count). `Progress` needs defaults on every parameter (Gson).
+2. **Timecharm Guide (stages 1–3 built: 0.36.0 core, 0.36.1 auto path + Rift Ender Chest, 0.36.2 Hypixel API; untested in game)**: plan + step tables + open in-game checks in `docs/TIMECHARM_GUIDE_PLAN.md` (`.old.md` = first draft, known mistakes). Next: 4 side panel (0.36.3), 5 Blood Effigies + Shen button numbers (0.36.4), 6 Rift Guide import (0.36.5, needs user screenshots of a finished + unfinished task). Not planned: live Rift Time vs gates, recipe clicks, Ubik, Breach.
+   - Code: `features/impl/rift/Timecharm{Data,Guide,List,Screen,Api}.kt`, `utils/skyblock/HypixelProfiles.kt` (shared with `KuudraPetLookup`); `config/feet/timecharm-guide.json` per profile (`done` step ids, never rename; `chest` page title → id → count). `Progress` needs defaults on every parameter (Gson).
    - Owning a charm item ticks only up to the step that gives it (`1.elise` comes after). Auto path never replaces another route, once per step per world, skipped within 10 blocks. Chest scanned every tick while open (else items count twice).
    - Wiki facts: every area gate except Black Lagoon also needs an earlier Timecharm secured; each Walk of Fame room asks for its Timecharm; Stillgore effigies = +2 Rift Damage 20 min, not the Walk of Fame ones; effigy state = sidebar `Effigies: ⧯…` (gray standing, red broken). Eleanor I spot (wiki coords outside today's Deep Caverns) and VII spot to confirm in game.
-   - API via Odin proxy `hypixel.odtheking.com/get/<uuid>`: field names confirmed in `@zikeji/hypixel` 4.2.0 types (table in plan stage 3). Not confirmed: `objectives.rift_*`, `convinced[]` spelling, meaning of `shania_stage` / `bughunter_step` / `elise_step`. It's `dreadfarm` (hypixel-api-reborn's `dreamfarm` is wrong).
+   - API import: once per game start + profile on entering the Rift, only adds; chest stored as page `api` until a real page is opened. Parser tested outside the game with fake profiles (named / fallback profile, wrong types, real gzip NBT), no real profile yet. Proxy `hypixel.odtheking.com/get/<uuid>`: field names confirmed in `@zikeji/hypixel` 4.2.0 types (table in plan stage 3). Not confirmed: `objectives.rift_*`, `convinced[]` spelling, meaning of `shania_stage` / `bughunter_step` / `elise_step`. It's `dreadfarm` (hypixel-api-reborn's `dreamfarm` is wrong).
    - Wiki access: `agent-browser --headed` + in-page `/api.php` fetch.
 3. **Open decisions / data**: Kuudra instance-enter exact chat line (for 30 s Join Cooldown); Sack Value `[Sacks]` chat live update design; Hollow panel vs other mod `"6/6"` overlap; Route Guide waypoint pairing; Windows page file.
 
