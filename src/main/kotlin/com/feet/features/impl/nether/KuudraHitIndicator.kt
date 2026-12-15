@@ -54,7 +54,7 @@ import java.util.Locale
  *   holding LAST_BREATH; arrows spawning 0..14 ticks later are matched by [lbArrowOf] (max 2 per shot). Hit = Kuudra's synced HP drops (every arrow hit / fero proc
  *   in supplies + build = 1 HP) within [HP_MATCH_TICKS] of your arrow vanishing near him, while no other player's arrow
  *   vanished near him then (strict), or a fero proc sound at your feet. Arrows that left tracking range far away use the
- *   tick the forward sim reaches the box. Box geometry alone (crossed / near / predicted) no longer counts, log only.
+ *   tick the forward sim reaches the box. Box geometry alone (crossed / near / predicted) never counts.
  */
 object KuudraHitIndicator : Module(
     name = "Hit Indicator",
@@ -217,25 +217,18 @@ object KuudraHitIndicator : Module(
     private const val ARROW_SPAWN_TICKS = 14
     /** An arrow whose spawn data names you counts up to this far from your eyes (fast arrow + late spawn packet). */
     private const val LB_SELF_RANGE = 16.0
+    /** The volley's 2nd arrow: max ticks after the 1st, and max distance from where the 1st spawned (logged: always 0.00). */
+    private const val LB_SECOND_TICKS = 12
+    private const val LB_SECOND_RANGE = 0.5
     private const val BALLISTA_READY = "Ballista is finally ready"
     /** Supplies + build phase of this run (see the Elle chat handler); Last Breath shots only count then. */
     private var lbPhase = false
     private var lbBallistaReady = false
-    /**
-     * [lastRemoveTick]: when one of this shot's arrows last vanished (fero sound window).
-     * [geo] / [fero]: what each check said, kept separately so the log can compare them (one `lbShot` line per shot).
-     */
+    /** [lastRemoveTick]: when one of this shot's arrows last vanished (fero sound window). [fero]: a proc was already credited to it. */
     private class LbShot(val tick: Long) {
-        var hit = false; var lastRemoveTick = -1000L; var arrows = 0; var logged = false
-        var geo: String? = null; var fero: String? = null
-        /** Where an arrow of this shot last vanished, and how many arrow-hit sounds were heard for it (log only). */
-        var lastRemovePos: Vec3? = null; var hitSounds = 0
-        /** HP Kuudra lost in drops credited to this shot (log only). */
-        var hpDrop = 0f
-        /** Ticks the bow was drawn when released (log only). */
-        var charge = -1
-        /** This shot's first arrow (spawn data names you): where/when it spawned and its id; the 2nd arrow is matched near it. */
-        var firstPos: Vec3? = null; var firstTick = -1000L; var firstId = -1
+        var hit = false; var lastRemoveTick = -1000L; var arrows = 0; var fero = false
+        /** This shot's first arrow (spawn data names you): where/when it spawned; the 2nd arrow spawns at the same spot. */
+        var firstPos: Vec3? = null; var firstTick = -1000L
     }
     /** Own Last Breath arrow vanished near Kuudra: an HP drop with tick in [from]..[to] can be this shot's hit. */
     private class LbRemove(val shot: LbShot, val from: Long, val to: Long, var used: Boolean = false)
@@ -312,9 +305,7 @@ object KuudraHitIndicator : Module(
                 val flying = lbArrows.values.any { it.shot === s } || lbRemoves.any { it.shot === s && it.to >= clientTick }
                 val landed = s.lastRemoveTick >= 0 && clientTick - s.lastRemoveTick > FERO_WINDOW
                 val noArrow = s.arrows == 0 && clientTick - s.tick > ARROW_SPAWN_TICKS + 1 // release that shot nothing
-                val done = (!flying && (landed || noArrow)) || clientTick - s.tick > 100
-                if (done) logLbShot(s)
-                done
+                (!flying && (landed || noArrow)) || clientTick - s.tick > 100
             }
         }
 
@@ -324,10 +315,9 @@ object KuudraHitIndicator : Module(
         }
         onSend<ServerboundPlayerActionPacket> {
             if (action != ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM) return@onSend
-            val charge = mc.player?.ticksUsingItem ?: -1 // read before the client stops using the item
             mc.execute {
                 if (lastBreath && lbPhase && LocationUtils.isCurrentArea(Island.Kuudra) && mc.player?.mainHandItem?.itemId?.contains(LB_ID) == true) {
-                    lbShot = LbShot(clientTick).also { it.charge = charge; lbShots += it }
+                    lbShot = LbShot(clientTick).also { lbShots += it }
                 }
             }
         }
@@ -365,15 +355,10 @@ object KuudraHitIndicator : Module(
                 val selfOwned = owner == player.id || owner == player.id + 1
                 val distEye = pos.distanceTo(player.eyePosition)
                 val matched = s != null && lbArrowOf(s, selfOwned, owner, pos, distEye)
-                // Record Hitbox: every arrow spawning soon after a Last Breath release, matched or not.
-                if (s != null && clientTick - s.tick in 0..30) writeLog(String.format(Locale.ROOT,
-                    "{\"t\":%d,\"lbSpawn\":true,\"matched\":%b,\"type\":\"%s\",\"id\":%d,\"ticks\":%d,\"distEye\":%.2f,\"distFirst\":%.2f,\"owner\":%d,\"self\":%d,\"firstId\":%d,\"otherPlayer\":%b,\"speed\":%.2f,\"shotArrows\":%d,\"ping\":%d}",
-                    System.currentTimeMillis(), matched, type, id, clientTick - s.tick, distEye, s.firstPos?.distanceTo(pos) ?: -1.0, owner, player.id,
-                    s.firstId, otherPlayersArrow(owner), vel.length(), s.arrows, ServerUtils.averagePing))
                 if (matched) {
                     lbArrows[id] = LbArrow(s!!, pos, pos, if (vel.lengthSqr() > 0.01) vel else player.lookAngle.scale(3.0))
                     s.arrows++
-                    if (selfOwned && s.firstPos == null) { s.firstPos = pos; s.firstTick = clientTick; s.firstId = id }
+                    if (selfOwned && s.firstPos == null) { s.firstPos = pos; s.firstTick = clientTick }
                     return@execute
                 }
                 // Arrows naming you as shooter are never "another player's" (they used to block your own HP matches).
@@ -386,16 +371,6 @@ object KuudraHitIndicator : Module(
             }
         }
 
-        // Record Hitbox: arrow-hit sounds while your Last Breath arrow flies or just vanished, in any phase
-        // (does a Last Breath hit make one, and where?). Log only, never counts as a hit.
-        onReceive<ClientboundSoundPacket> {
-            val name = getSound().value().location().path
-            if (name != "entity.arrow.hit") return@onReceive
-            val pos = Vec3(getX(), getY(), getZ())
-            val pitch = getPitch(); val vol = getVolume()
-            mc.execute { logLbSound(name, pos, vol, pitch) }
-        }
-
         // Ferocity proc sound near you while your Last Breath arrows fly or just landed = sure hit (only with a proc).
         onReceive<ClientboundSoundPacket> {
             val name = getSound().value().location().path
@@ -406,15 +381,10 @@ object KuudraHitIndicator : Module(
                 val player = mc.player ?: return@execute
                 if (!lastBreath || !LocationUtils.isCurrentArea(Island.Kuudra)) return@execute
                 // Oldest shot still in the air (or just landed) without a proc yet: procs come in the order arrows land.
-                val s = lbShots.firstOrNull { it.fero == null && !it.logged && inLbWindow(it) }
+                val s = lbShots.firstOrNull { !it.fero && inLbWindow(it) }
                 val dist = pos.distanceTo(player.position())
-                // Record Hitbox: procs that did NOT count (too far from you, or no Last Breath arrow in its window).
-                if (s == null || dist > FERO_RANGE) {
-                    if (lbShots.isNotEmpty()) logLbFero(name, pitch, pos, dist, if (s == null) "noWindow" else "far")
-                    return@execute
-                }
-                val flying = lbArrows.values.any { it.shot === s }
-                s.fero = String.format(Locale.ROOT, "{\"sound\":\"%s\",\"dist\":%.2f,\"ticks\":%d,\"flying\":%b}", name, dist, clientTick - s.tick, flying)
+                if (s == null || dist > FERO_RANGE) return@execute
+                s.fero = true
                 if (!s.hit) { s.hit = true; lastBreathHit() }
             }
         }
@@ -425,17 +395,13 @@ object KuudraHitIndicator : Module(
                 for (id in ids) {
                     lbArrows.remove(id)?.let { a ->
                         a.shot.lastRemoveTick = clientTick
-                        a.shot.lastRemovePos = a.pos
                         val k = kuudra ?: return@let
-                        val why = lbArrowHit(k, a)
-                        logLbArrow(k, a, why)
-                        if (why != null && a.shot.geo == null) a.shot.geo = why
                         // Geometry alone no longer counts: it only makes this arrow a candidate for Kuudra's HP drop.
                         val far = mc.player?.let { a.pos.distanceTo(it.eyePosition) > FAR_REMOVE } == true
                         val arrive = if (far) predictTicks(k, a) else null
                         when {
                             arrive != null -> lbRemoves += LbRemove(a.shot, clientTick + arrive - HP_FAR_TICKS, clientTick + arrive + HP_FAR_TICKS)
-                            why != null || distToBox(k, a.pos) <= HP_ARROW_RANGE ->
+                            lbArrowHit(k, a) || distToBox(k, a.pos) <= HP_ARROW_RANGE ->
                                 lbRemoves += LbRemove(a.shot, clientTick - HP_MATCH_TICKS, clientTick + HP_MATCH_TICKS)
                         }
                     }
@@ -507,18 +473,15 @@ object KuudraHitIndicator : Module(
     }
 
     /**
-     * Why a removed Last Breath arrow counts as a hit, or null = miss:
+     * Could a removed Last Breath arrow have hit Kuudra:
      * - "crossed": the client's arrow flew through Kuudra's box on any tick (the remove packet comes a few ticks after the
      *   server hit, by then the client's arrow has flown on past him: far shots were missed by the old last-position check);
      * - "near": last position within [ARROW_MARGIN] of the box;
      * - "predicted": flying the arrow on from its last position (drag 0.99, gravity 0.05, stops at blocks) reaches the box.
      *   Up to ping + 3 ticks normally; up to 60 ticks when it vanished far from you (server stops sending arrows out of range).
      */
-    private fun lbArrowHit(k: MagmaCube, a: LbArrow): String? {
-        if (a.crossed) return "crossed"
-        if (distToBox(k, a.pos) <= ARROW_MARGIN) return "near"
-        return if (predictTicks(k, a) != null) "predicted" else null
-    }
+    private fun lbArrowHit(k: MagmaCube, a: LbArrow): Boolean =
+        a.crossed || distToBox(k, a.pos) <= ARROW_MARGIN || predictTicks(k, a) != null
 
     /** Ticks until the arrow, flown on from its last position, reaches Kuudra's box; null = never (see [lbArrowHit]). */
     private fun predictTicks(k: MagmaCube, a: LbArrow): Int? {
@@ -553,99 +516,29 @@ object KuudraHitIndicator : Module(
             it.remove()
             val own = lbRemoves.filter { !it.used && d.tick in it.from..it.to }
             val others = otherRemoves.count { Math.abs(it - d.tick) <= HP_MATCH_TICKS }
-            val result = when {
-                own.isEmpty() -> "noArrow"
-                others > 0 -> "party"
-                else -> "hit"
+            if (own.isEmpty() || others > 0) continue
+            own.forEach { it.used = true }
+            own.map { it.shot }.distinct().sortedBy { it.tick }.take(maxOf(1, d.amount.toInt())).forEach { s ->
+                if (!s.hit) { s.hit = true; lastBreathHit() }
             }
-            if (result == "hit") {
-                own.forEach { it.used = true }
-                own.map { it.shot }.distinct().sortedBy { it.tick }.take(maxOf(1, d.amount.toInt())).forEach { s ->
-                    s.hpDrop += d.amount
-                    if (!s.hit) { s.hit = true; lastBreathHit() }
-                }
-            }
-            if (lbShots.isNotEmpty()) writeLog(String.format(Locale.ROOT,
-                "{\"t\":%d,\"lbHp\":true,\"result\":\"%s\",\"drop\":%.1f,\"hp\":%.1f,\"own\":%d,\"others\":%d,\"ping\":%d}",
-                System.currentTimeMillis(), result, d.amount, lastKuudraHp, own.size, others, ServerUtils.averagePing))
         }
         lbRemoves.removeAll { it.to < clientTick - HP_MATCH_TICKS - 1 }
         otherRemoves.removeAll { clientTick - it > HP_MATCH_TICKS * 2 + 2 }
     }
 
-    /** One line per removed Last Breath arrow in the Record Hitbox log (P5 Timer setting), to check far-shot detection. */
-    private fun logLbArrow(k: MagmaCube, a: LbArrow, why: String?) {
-        if (!KuudraP5Timer.recordHitbox) return
-        val player = mc.player ?: return
-        val line = String.format(Locale.ROOT,
-            "{\"t\":%d,\"lbArrow\":true,\"result\":%s,\"ticks\":%d,\"pos\":[%.2f,%.2f,%.2f],\"vel\":[%.2f,%.2f,%.2f],\"distPlayer\":%.2f,\"distBox\":%.2f,\"crossed\":%b,\"ping\":%d}",
-            System.currentTimeMillis(), if (why == null) "null" else "\"$why\"", clientTick - a.shot.tick,
-            a.pos.x, a.pos.y, a.pos.z, a.vel.x, a.vel.y, a.vel.z,
-            a.pos.distanceTo(player.eyePosition), distToBox(k, a.pos), a.crossed, ServerUtils.averagePing)
-        writeLog(line)
-    }
-
-    /**
-     * One `lbSound` line per arrow-hit sound heard while this shot's arrows fly or ≤[FERO_WINDOW] ticks after one vanished.
-     * distArrow = closest flying arrow (or last vanished spot) of the shot; party arrows hitting nearby also show up here.
-     */
-    private fun logLbSound(name: String, pos: Vec3, vol: Float, pitch: Float) {
-        if (!KuudraP5Timer.recordHitbox || !LocationUtils.isCurrentArea(Island.Kuudra)) return
-        val s = lbShots.firstOrNull { !it.logged && inLbWindow(it) } ?: return
-        val player = mc.player ?: return
-        val flyingArrows = lbArrows.values.filter { it.shot === s }
-        s.hitSounds++
-        val spots = flyingArrows.map { it.pos } + listOfNotNull(s.lastRemovePos)
-        val distArrow = spots.minOfOrNull { it.distanceTo(pos) } ?: -1.0
-        val k = kuudra
-        writeLog(String.format(Locale.ROOT,
-            "{\"t\":%d,\"lbSound\":true,\"sound\":\"%s\",\"vol\":%.2f,\"pitch\":%.3f,\"pos\":[%.2f,%.2f,%.2f],\"ticks\":%d,\"flying\":%b,\"sinceRemove\":%d,\"distArrow\":%.2f,\"distBox\":%.2f,\"distPlayer\":%.2f,\"geo\":%s,\"fero\":%b,\"ping\":%d}",
-            System.currentTimeMillis(), name, vol, pitch, pos.x, pos.y, pos.z, clientTick - s.tick, flyingArrows.isNotEmpty(),
-            if (s.lastRemoveTick < 0) -1 else clientTick - s.lastRemoveTick, distArrow,
-            if (k != null) distToBox(k, pos) else -1.0, pos.distanceTo(player.eyePosition),
-            s.geo?.let { "\"$it\"" } ?: "null", s.fero != null, ServerUtils.averagePing))
-    }
-
-    /** One `lbFero` line per fero proc sound that was not counted, while a Last Breath shot is tracked. */
-    private fun logLbFero(name: String, pitch: Float, pos: Vec3, dist: Double, why: String) {
-        val newest = lbShots.lastOrNull() ?: return
-        val k = kuudra
-        writeLog(String.format(Locale.ROOT,
-            "{\"t\":%d,\"lbFero\":true,\"why\":\"%s\",\"sound\":\"%s\",\"pitch\":%.3f,\"pos\":[%.2f,%.2f,%.2f],\"dist\":%.2f,\"distBox\":%.2f,\"shots\":%d,\"flying\":%d,\"sinceShot\":%d,\"ping\":%d}",
-            System.currentTimeMillis(), why, name, pitch, pos.x, pos.y, pos.z, dist, if (k != null) distToBox(k, pos) else -1.0,
-            lbShots.size, lbArrows.size, clientTick - newest.tick, ServerUtils.averagePing))
-    }
-
     /** A shot's arrow is flying, or one vanished ≤[FERO_WINDOW] ticks ago (sound/proc packets come ~ping later). */
     private fun inLbWindow(s: LbShot) = lbArrows.values.any { it.shot === s } || (s.lastRemoveTick >= 0 && clientTick - s.lastRemoveTick <= FERO_WINDOW)
 
-    /** One line per Last Breath shot: what the arrow check and the fero sound each said (to tune the arrow check). */
-    private fun logLbShot(s: LbShot) {
-        if (s.logged) return
-        s.logged = true
-        writeLog(String.format(Locale.ROOT, "{\"t\":%d,\"lbShot\":true,\"arrows\":%d,\"geo\":%s,\"fero\":%s,\"hpDrop\":%.1f,\"hitSounds\":%d,\"counted\":%b,\"charge\":%d,\"ping\":%d}",
-            System.currentTimeMillis(), s.arrows, s.geo?.let { "\"$it\"" } ?: "null", s.fero ?: "null", s.hpDrop, s.hitSounds, s.hit, s.charge, ServerUtils.averagePing))
-    }
-
-    private fun writeLog(line: String) {
-        if (!KuudraP5Timer.recordHitbox) return
-        runCatching { java.io.FileWriter(java.io.File(com.feet.FeetMod.configFile, "kuudra-hitbox-log.jsonl"), Charsets.UTF_8, true).use { it.write(line + "\n") } }
-    }
-
     /**
-     * Is this new arrow part of Last Breath shot [s]? (0.33.9 spawn log: the volley's 1st arrow names you as shooter but
-     * often spawns 4–12 blocks from your eyes; the 2nd comes 2–3 ticks later naming a non-player entity.)
-     * - names you: yours up to [LB_SELF_RANGE] blocks away;
-     * - names a non-player: yours within 4 blocks of your eyes, or within 4 blocks of this shot's 1st arrow ≤6 ticks after it;
-     * - names another player: never. At most 2 arrows per shot, so party arrows can't pile onto it.
+     * Is this new arrow part of Last Breath shot [s]? From 10 days of spawn logs, a volley is always 2 arrows:
+     * - the 1st names you as shooter, but often spawns 4–12 blocks from your eyes: yours up to [LB_SELF_RANGE] blocks away;
+     * - the 2nd names no shooter and spawns at exactly the 1st one's spot, 0–10 ticks after it (515 of 515, never two).
      */
     private fun lbArrowOf(s: LbShot, selfOwned: Boolean, owner: Int, pos: Vec3, distEye: Double): Boolean {
-        if (clientTick - s.tick !in 0..ARROW_SPAWN_TICKS || s.arrows >= 2) return false
-        if (selfOwned) return distEye <= LB_SELF_RANGE
-        if (otherPlayersArrow(owner)) return false
-        if (distEye <= 4.0) return true
+        if (s.arrows >= 2) return false
+        if (selfOwned) return clientTick - s.tick in 0..ARROW_SPAWN_TICKS && distEye <= LB_SELF_RANGE
         val first = s.firstPos ?: return false
-        return clientTick - s.firstTick in 0..6 && first.distanceTo(pos) <= 4.0
+        return !otherPlayersArrow(owner) && clientTick - s.firstTick <= LB_SECOND_TICKS && first.distanceTo(pos) <= LB_SECOND_RANGE
     }
 
     /** Spawn data of an arrow = shooter's entity id (0 = unknown; 1.8 servers send id + 1). */

@@ -12,7 +12,6 @@ import com.feet.events.core.on
 import com.feet.features.Module
 import com.feet.utils.Color
 import com.feet.utils.itemId
-import com.feet.utils.modMessage
 import com.feet.utils.playSoundAtPlayer
 import com.feet.utils.render.ScreenAlert
 import com.feet.utils.render.BoxStyle
@@ -66,7 +65,6 @@ object KuudraReminders : Module(
     private val lineColor by ColorSetting("Line Color", Color(255, 85, 255), desc = "Color of the 2nd supply line and box.").withDependency { secondSupplyLine }
     private val arriveDist by NumberSetting("Hide Distance", 3.0, 1.0..10.0, 0.5, desc = "The line disappears once you are this close to the spot (horizontal).", unit = " blocks").withDependency { secondSupplyLine }
     private val lineDuration by NumberSetting("Max Duration", 60.0, 5.0..120.0, 5.0, desc = "The line disappears after this long, even if you never reach the spot.", unit = "s").withDependency { secondSupplyLine }
-    private val secondSupplyDebug by BooleanSetting("Debug 2nd Supply", false, desc = "Prints your pre, the missing call and the destination in chat (only you see it) when the 2nd supply line is set.").withDependency { secondSupplyLine }
     private val buildPiles by BooleanSetting("Build Pile Waypoints", true, desc = "From the 6th supply placed until the build starts (6.2s), a waypoint (hidden behind walls) on your starting pile from your pre. No pre known: nothing.")
     private val startPileColor by ColorSetting("Start Pile Color", Color(85, 255, 85), desc = "Color of your starting pile.").withDependency { buildPiles }
 
@@ -199,7 +197,6 @@ object KuudraReminders : Module(
                     if (calledPiles.isEmpty() && sender.equals(mc.player?.name?.string, ignoreCase = true)) {
                         val dest = iq.groupValues[1].uppercase()
                         setTarget(dest)
-                        if (secondSupplyDebug) modMessage("§d2nd supply: §fyour IQ message §7→ §d$dest")
                     }
                 } else parseMissing(body)?.let { missing = it; calledPiles += it }
                 return@on
@@ -227,7 +224,6 @@ object KuudraReminders : Module(
                     dispatched = miss
                     val dest = destination(p, miss)
                     setTarget(dest)
-                    if (secondSupplyDebug) modMessage("§d2nd supply: §fpre $p, missing $miss §7→ §d$dest")
                 }
             }
             val t = target ?: return@on

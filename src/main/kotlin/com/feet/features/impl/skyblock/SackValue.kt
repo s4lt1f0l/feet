@@ -16,7 +16,7 @@ import com.feet.utils.loreString
 import com.feet.utils.noControlCodes
 import com.feet.utils.render.text
 import com.feet.utils.skyblock.SkyblockProfile
-import com.feet.utils.tracker.FeetItemTracker.Companion.shortFormat
+import com.feet.utils.shortFormat
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen

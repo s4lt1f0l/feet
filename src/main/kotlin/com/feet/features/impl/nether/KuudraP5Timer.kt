@@ -6,32 +6,19 @@ import com.feet.clickgui.settings.impl.BooleanSetting
 import com.feet.clickgui.settings.impl.ColorSetting
 import com.feet.clickgui.settings.impl.NumberSetting
 import com.feet.events.LevelEvent
+import com.feet.events.MessageEvent
 import com.feet.events.RenderExtractEvent
 import com.feet.events.TickEvent
 import com.feet.events.core.on
 import com.feet.events.core.onReceive
-import com.feet.events.core.onSend
-import com.feet.FeetMod
-import com.feet.utils.itemId
-import com.google.gson.JsonObject
-import java.io.File
-import java.io.FileWriter
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.network.protocol.game.ServerboundAttackPacket
-import net.minecraft.network.protocol.game.ServerboundPunchPacket
-import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.BlockHitResult
-import net.minecraft.world.phys.EntityHitResult
 import com.feet.features.Module
 import com.feet.utils.Color
 import com.feet.utils.render.drawTracer
 import com.feet.utils.render.textDim
-import com.feet.utils.modMessage
 import com.feet.utils.playSoundAtPlayer
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.LocationUtils
+import com.feet.utils.skyblock.PartyUtils
 import com.feet.utils.skyblock.dungeon.DungeonTracking
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -87,9 +74,10 @@ object KuudraP5Timer : Module(
         textDim(if (example) "§cDANGER §f1.2s" else dangerText() ?: return@HUD 0 to 0, 0, 0)
     }
     private val dangerSound by BooleanSetting("Danger Sound", true, desc = "Plays a sound when the ground below you becomes a warning block (you step onto one, or one appears under you).")
-    private val loggingSection by SectionSetting("Logging")
-    private val chatSummary by BooleanSetting("Chat Summary", true, desc = "Prints the real lair teleport vs the prediction in chat after each transition.")
-    val recordHitbox by BooleanSetting("Record Hitbox", true, desc = "Logs to config/feet/kuudra-hitbox-log.jsonl: in P5, arrow hit sounds near Kuudra (where arrows really hit him); in any phase, each Last Breath arrow and shot (arrow check vs ferocity sound) and arrow hit sounds while your Last Breath arrow flies.")
+    private val soloSection by SectionSetting("Solo DPS")
+    private val soloHud by HUD("Solo DPS", "In P5 (lair), while only one player is alive (the others FINAL KILLED or disconnected), that player's average DPS on Kuudra: his HP lost since the lair (or since going solo) ÷ time. Stays 5s after the solo ends.") { example ->
+        textDim(if (example) "§cSolo DPS §7Player §f13.42M/s" else soloText() ?: return@HUD 0 to 0, 0, 0)
+    }
 
     private const val THRESHOLD = 0.2501f
     private const val CANCEL_BELOW = 0.249f
@@ -117,7 +105,7 @@ object KuudraP5Timer : Module(
     /** Last own drop teleport (absolute server tick), remembered outside a run. */
     @Volatile private var lastDropTick: Long? = null
 
-    private enum class Source(val label: String) { DROP("drop"), KUUDRA("kuudra rise"), BAR("boss bar") }
+    private enum class Source { DROP, KUUDRA, BAR }
 
     // ---- current transition ----
     private class Run(val anchorTick: Long, val anchorMs: Long) {
@@ -139,11 +127,35 @@ object KuudraP5Timer : Module(
     private val dangerBlocks = ConcurrentHashMap<Long, Pair<Int, Long>>()
     private var wasInDanger = false
 
-    // ---- Record Hitbox ----
-    private val hitboxLog = File(FeetMod.configFile, "kuudra-hitbox-log.jsonl")
-    private var lastAttackTick = -1000L
-    private var lastAttackId = -1
-    private var lastSwingTick = -1000L
+    // ---- Solo DPS ----
+    // From chat logs (671 runs): P4/P5 deaths print "<name> was FINAL KILLED by Kuudra!" (no respawn); the last player's
+    // death prints only the ghost line. "Why isn't he dying?" is Infernal only, ~10s before Elle's lair line.
+    private val FINAL_KILL = Regex("^(\\w{1,16}) was FINAL KILLED by ")
+    private val GHOST = Regex("^☠ (\\w{1,16}) (.+?) and became a ghost")
+    private val RECONNECTED = Regex("^☠ (\\w{1,16}) reconnected")
+    private const val RUN_START = "[NPC] Elle: Okay adventurers, I will go and fish up Kuudra!"
+    private const val FINAL_STAGE = "[NPC] Elle: What's happening? Why isn't he dying?"
+    /** P5 Kuudra: 25,000 entity HP = 240M real HP (Odin KuudraInfo, IQ). */
+    private const val P5_HP_SCALE = 9600.0
+    private const val SOLO_HOLD_MS = 5000L
+
+    /** Players in this run: visible real players seen, plus names from death lines. */
+    private val team = HashSet<String>()
+    private val dead = HashSet<String>()
+    private val disconnected = HashSet<String>()
+    private var finalStage = false
+    private var p5Hit = false
+    private var lastKuudraId = -1
+    private var lastKuudraHp = 0f
+
+    private class Solo(val name: String) {
+        var startTick = -1L // server tick the DPS clock started, -1 = not yet
+        var startHp = 0f
+        var hp = 0f
+        var endTick: Long? = null
+        var endMs: Long? = null
+    }
+    private var solo: Solo? = null
 
     init {
         on<TickEvent.Server> {
@@ -154,8 +166,27 @@ object KuudraP5Timer : Module(
         on<LevelEvent.Load> {
             barNames.clear(); barProgress.clear(); kuudra = null; lastDropTick = null; inLair = false
             dangerBlocks.clear(); wasInDanger = false
-            run?.let { finish(it, "world change") }
+            resetSolo()
+            run?.let { finish(it) }
         }
+
+        on<MessageEvent.Chat> {
+            if (!LocationUtils.isCurrentArea(Island.Kuudra)) return@on
+            val msg = PartyUtils.clean(message)
+            if (msg == RUN_START) resetSolo()
+            if (msg == FINAL_STAGE) finalStage = true
+            if (msg == "KUUDRA DOWN!") endSolo()
+            FINAL_KILL.find(msg)?.let { team += it.groupValues[1]; dead += it.groupValues[1] }
+            GHOST.find(msg)?.let {
+                val name = selfOr(it.groupValues[1])
+                team += name
+                if (it.groupValues[2] == "disconnected") disconnected += name
+                else if (finalStage) dead += name // no respawn now, and the last player's death has no FINAL KILLED line
+            }
+            RECONNECTED.find(msg)?.let { disconnected -= selfOr(it.groupValues[1]) }
+        }
+
+        on<TickEvent.End> { trackSolo() }
 
         // Lair warning ground: remember when each block got its current color.
         onReceive<ClientboundBlockUpdatePacket> { trackDanger(pos, blockState) }
@@ -219,24 +250,8 @@ object KuudraP5Timer : Module(
             if (r.zeroMs == null && remainingMs(r) <= 0) r.zeroMs = now - r.anchorMs
             if (r.endClientTick == null && r.zeroMs != null && r.lairTick != null) r.endClientTick = clientTick + 60 // 3s after
             val end = r.endClientTick
-            if (end != null && clientTick >= end) finish(r, "done")
-            else if (now - r.anchorMs > 20_000) finish(r, "timeout")
-        }
-
-        onSend<ServerboundAttackPacket> {
-            val id = entityId()
-            mc.execute { lastAttackTick = clientTick; lastAttackId = id }
-        }
-        onSend<ServerboundPunchPacket> { mc.execute { lastSwingTick = clientTick } }
-        onReceive<ClientboundSoundPacket> {
-            val name = getSound().value().location().toString()
-            val pos = Vec3(getX(), getY(), getZ()); val vol = getVolume(); val pitch = getPitch()
-            mc.execute { logSound(name, pos, null, vol, pitch) }
-        }
-        onReceive<ClientboundSoundEntityPacket> {
-            val name = getSound().value().location().toString()
-            val id = getId(); val vol = getVolume(); val pitch = getPitch()
-            mc.execute { logSound(name, mc.level?.getEntity(id)?.position(), id, vol, pitch) }
+            if (end != null && clientTick >= end) finish(r)
+            else if (now - r.anchorMs > 20_000) finish(r)
         }
 
         on<RenderExtractEvent> {
@@ -274,7 +289,7 @@ object KuudraP5Timer : Module(
     }
 
     override fun onDisable() {
-        run?.let { finish(it, "module disabled") }
+        run?.let { finish(it) }
         DungeonTracking.release(this)
         super.onDisable()
     }
@@ -340,57 +355,68 @@ object KuudraP5Timer : Module(
         return (DANGER_TICKS - phase * PHASE_TICKS - elapsed).coerceAtLeast(0.0)
     }
 
+    private fun selfOr(name: String) = if (name == "You") mc.player?.name?.string ?: name else name
+
+    private fun resetSolo() {
+        team.clear(); dead.clear(); disconnected.clear()
+        finalStage = false; p5Hit = false; lastKuudraId = -1; solo = null
+    }
+
+    private fun endSolo() {
+        val s = solo ?: return
+        if (s.endTick != null) return
+        s.endTick = serverTicks
+        s.endMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Every client tick in Kuudra. Solo = exactly one team player not FINAL KILLED / dead in P5 / disconnected.
+     * The DPS clock starts at the lair teleport or the first P5 HP drop (whichever comes first), or when going solo
+     * if P5 already started. Kuudra's HP only drops from the solo player's hits then, so his HP loss = their damage.
+     */
+    private fun trackSolo() {
+        if (!LocationUtils.isCurrentArea(Island.Kuudra)) return
+        val level = mc.level ?: return
+        val player = mc.player ?: return
+        team += player.name.string
+        // Real players only (Hypixel NPCs use version 2 UUIDs); invisible ones are ghosts or Watchdog bots.
+        for (p in level.players()) if (p.uuid.version() == 4 && !p.isInvisible) team += p.name.string
+        if (!finalStage) return
+        if (kuudra?.isRemoved != false) kuudra = findKuudra()
+        val k = kuudra ?: return
+        val hp = k.health
+        if (k.id != lastKuudraId) { lastKuudraId = k.id; lastKuudraHp = hp; return }
+        val prev = lastKuudraHp
+        lastKuudraHp = hp
+        val dropped = hp < prev
+        val firstDrop = dropped && !p5Hit
+        if (dropped) p5Hit = true
+        val alone = team.filter { it !in dead && it !in disconnected }.singleOrNull()
+        val s = solo ?: (if (alone != null) Solo(alone).also { solo = it } else return)
+        if (s.endTick != null) return
+        if (alone != s.name) return endSolo() // the solo player died, or someone reconnected
+        if (s.startTick < 0) {
+            if (!inLair && !p5Hit) return
+            if (firstDrop) { s.startTick = serverTicks - 1; s.startHp = prev } else { s.startTick = serverTicks; s.startHp = hp }
+        }
+        s.hp = hp
+        if (hp <= 0f) endSolo()
+    }
+
+    private fun soloText(): String? {
+        val s = solo ?: return null
+        if (s.startTick < 0) return null
+        val endMs = s.endMs
+        if (endMs != null && System.currentTimeMillis() - endMs > SOLO_HOLD_MS) return null
+        val ticks = ((s.endTick ?: serverTicks) - s.startTick).coerceAtLeast(1)
+        val dps = (s.startHp - s.hp) * P5_HP_SCALE / (ticks / 20.0)
+        return "§cSolo DPS §7${s.name} §f${String.format(Locale.US, "%.2f", dps / 1e6)}M/s"
+    }
+
     private fun dangerText(): String? {
         val ticks = dangerTicksLeft() ?: return null
         return "§cDANGER §f${String.format(Locale.US, "%.1f", ticks / 20.0)}s"
     }
-
-    /** One line per sound heard in P5: the sound, you, your crosshair, your last attack/swing, Kuudra's box. */
-    private fun logSound(name: String, pos: Vec3?, entityId: Int?, vol: Float, pitch: Float) {
-        if (!recordHitbox || !inLair || !LocationUtils.isCurrentArea(Island.Kuudra)) return
-        val player = mc.player ?: return
-        if (kuudra?.isRemoved != false) kuudra = findKuudra()
-        val k = kuudra
-        // Only arrow hits within 12 blocks of Kuudra's center (where arrows really hit him); everything else was noise.
-        if (name != "minecraft:entity.arrow.hit" || k == null || pos == null) return
-        if (Math.hypot(pos.x - k.x, pos.z - k.z) > 12.0 || pos.y < k.y - 3 || pos.y > k.y + 19) return
-        val obj = JsonObject().apply {
-            addProperty("t", System.currentTimeMillis()); addProperty("tick", clientTick)
-            addProperty("sound", name); addProperty("vol", vol); addProperty("pitch", pitch)
-            if (entityId != null) { addProperty("soundEntity", entityId); addProperty("soundIsPlayer", entityId == player.id); addProperty("soundIsKuudra", entityId == k?.id) }
-            if (pos != null) { add("soundPos", vec(pos)); addProperty("soundDist", r(pos.distanceTo(player.eyePosition))) }
-            add("eye", vec(player.eyePosition)); add("look", vec(player.lookAngle))
-            addProperty("yaw", r(player.yRot.toDouble())); addProperty("pitchView", r(player.xRot.toDouble()))
-            addProperty("held", player.mainHandItem.itemId)
-            addProperty("sinceAttack", clientTick - lastAttackTick); addProperty("attackId", lastAttackId)
-            addProperty("attackIsKuudra", k != null && lastAttackId == k.id)
-            addProperty("sinceSwing", clientTick - lastSwingTick)
-            when (val hr = mc.hitResult) {
-                is EntityHitResult -> add("crosshair", JsonObject().apply {
-                    val e = hr.entity
-                    addProperty("kind", "entity"); addProperty("id", e.id); addProperty("isKuudra", e.id == k?.id)
-                    addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.type).path)
-                    add("box", box(e.boundingBox)); add("at", vec(hr.location)); addProperty("dist", r(hr.location.distanceTo(player.eyePosition)))
-                })
-                is BlockHitResult -> add("crosshair", JsonObject().apply {
-                    addProperty("kind", hr.type.name); addProperty("block", BuiltInRegistries.BLOCK.getKey(player.level().getBlockState(hr.blockPos).block).path)
-                    add("at", vec(hr.location)); addProperty("dist", r(hr.location.distanceTo(player.eyePosition)))
-                })
-                else -> {}
-            }
-            if (k != null) {
-                add("kuudra", JsonObject().apply {
-                    addProperty("id", k.id); add("pos", vec(k.position())); add("box", box(k.boundingBox))
-                    addProperty("eyeToBox", r(Math.sqrt(k.boundingBox.distanceToSqr(player.eyePosition))))
-                })
-            }
-        }
-        runCatching { FileWriter(hitboxLog, Charsets.UTF_8, true).use { it.write(obj.toString() + "\n") } }
-    }
-
-    private fun vec(v: Vec3) = JsonObject().apply { addProperty("x", r(v.x)); addProperty("y", r(v.y)); addProperty("z", r(v.z)) }
-    private fun box(b: AABB) = JsonObject().apply { add("min", vec(Vec3(b.minX, b.minY, b.minZ))); add("max", vec(Vec3(b.maxX, b.maxY, b.maxZ))) }
-    private fun r(d: Double) = Math.round(d * 1000) / 1000.0
 
     private fun findKuudra(): MagmaCube? = mc.level?.entitiesForRendering()?.firstOrNull {
         it is MagmaCube && it.size == 30 && it.getAttributeBaseValue(Attributes.MAX_HEALTH) == 100000.0
@@ -412,7 +438,7 @@ object KuudraP5Timer : Module(
     }
 
     private fun start(r: Run, drop: Long?) {
-        run?.let { finish(it, "re-anchored") }
+        run?.let { finish(it) }
         run = r
         r.targetTick = r.anchorTick + BAR_TICKS
         // Dropped shortly before the bar hit 25%: time from that drop.
@@ -421,16 +447,7 @@ object KuudraP5Timer : Module(
         }
     }
 
-    private fun finish(r: Run, reason: String) {
+    private fun finish(r: Run) {
         if (run === r) run = null
-        val predictedTicks = r.targetTick - r.anchorTick
-        val errorTicks = r.lairTick?.let { it - predictedTicks }
-        if (chatSummary) {
-            val err = errorTicks?.let { e ->
-                val c = if (kotlin.math.abs(e) <= 2) "§a" else if (kotlin.math.abs(e) <= 10) "§e" else "§c"
-                "$c${if (e >= 0) "+" else ""}${e}t (${e * 50}ms)"
-            } ?: "§7no lair teleport"
-            modMessage("§7P5 timer (${r.source.label}): lair §f${r.lairTick?.let { "${it}t" } ?: "?"}§7, predicted §f${predictedTicks}t§7, error $err §7($reason)")
-        }
     }
 }

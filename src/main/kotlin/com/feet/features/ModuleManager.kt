@@ -16,6 +16,7 @@ import com.feet.events.InputEvent
 import com.feet.events.core.on
 import com.feet.features.impl.dungeon.EtherwarpAim
 import com.feet.features.impl.dungeon.RouteGuide
+import com.feet.features.impl.nether.ArmorStacks
 import com.feet.features.impl.nether.KuudraHitIndicator
 import com.feet.features.impl.nether.KuudraP5Timer
 import com.feet.features.impl.nether.KuudraReminders
@@ -78,7 +79,7 @@ object ModuleManager {
 
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
-            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, CroesusProfit, SackValue, SendCoords, PartyCommands, LavaReplacement, Navigation, CpsCounter, ArmorHud,
+            ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, ArmorStacks, CroesusProfit, SackValue, SendCoords, PartyCommands, LavaReplacement, Navigation, CpsCounter, ArmorHud,
             UltraRareBookAlert, ItemList, DyePreview, MagicalPower, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer,
         )
 

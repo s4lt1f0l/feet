@@ -14,7 +14,7 @@ import net.minecraft.world.phys.Vec3
 
 /**
  * /feetnav (alias /fnav):
- *  - `/fnav` all locations, `/fnav <search>` matching ones, `/fnav <x> <y> <z>` a custom goal
+ *  - `/fnav` all locations, `/fnav <search>` matching ones, `/fnav <x> <y> <z>` (or pasted chat line) a custom goal
  *  - `/fnav stop`, `/fnav skip`, `/fnav undo`
  *  - `/fnav all <type>` every node of a type (fairy souls, hotspots...), `/fnav clipboard [optimized|ordered]`
  */
@@ -71,14 +71,47 @@ val navigationCommand = Commodore("feetnav", "fnav") {
     }
 }
 
-private val NUMBER = Regex("""-?\d+(?:\.\d+)?""")
-/** Leftovers allowed around the 3 numbers: any whitespace incl. no-break/narrow spaces (copied coords), commas, "x:" labels. */
-private val COORD_FILLER = Regex("""[\s\p{Z},:xyzXYZ]*""")
+private const val NUM = """(-?\d+(?:\.\d+)?)"""
+private const val SP = """[\s\p{Z}]"""
+private const val SEP = """(?:$SP*[,;/]$SP*|$SP+)"""
 
-/** "10 127 -938", "10, 127, -938", "x: 10, y: 127, z: -938" (any Unicode spaces) → Vec3; anything else → null. */
+private val COLOR_CODE = Regex("§.")
+private val NUMBER = Regex("""(?<![.\d-])-?\d+(?:\.\d+)?""")
+/** Leftovers allowed around 3 bare numbers: any whitespace incl. no-break/narrow spaces, separators, brackets, "x:" labels. */
+private val COORD_FILLER = Regex("""[\s\p{Z},;/|:xyzXYZ=()\[\]]*""")
+/** Explicit X / Y / Z coordinates anywhere in the string (ignores timestamps like [18:14], SB level [469], sender, trailing notes). */
+private val LABELED_COORDS = Regex(
+    """(?i)(?<![a-z0-9_])x$SP*[:=]?$SP*$NUM(?:$SP*[,;/|]$SP*|$SP+)y$SP*[:=]?$SP*$NUM(?:$SP*[,;/|]$SP*|$SP+)z$SP*[:=]?$SP*$NUM(?![.\d])"""
+)
+/** Extracts the message body after a chat sender prefix (e.g. "[18:14] [469] 〣 [MVP+] MeSussy: ..."). */
+private val CHAT_BODY = Regex(
+    """^.*?(?<![:\[\w])[A-Za-z0-9_]{1,16}(?:$SP*(?:\[[^]\r\n]{1,20}]|\([^)\r\n]{1,20}\)|[^\w\s:\[\]()]+))*:$SP+(.+)$"""
+)
+/** Maximal contiguous run of 2+ numbers separated by spaces, commas, semicolons, or slashes. */
+private val NUMBER_RUN = Regex("""(?<![.\d-])$NUM(?:$SEP$NUM)+""")
+
+/**
+ * Direct coords ("10 127 -938", "10, 127, -938", "x: 10, y: 127, z: -938") or a pasted chat line
+ * ("[18:14] [469] 〣 [MVP+] MeSussy: X: 10 Y: 88 Z: 51", "Party > [MVP+] MeSussy: 10 88 51") → Vec3; anything else → null.
+ */
 private fun parseCoords(input: String): Vec3? {
-    val nums = NUMBER.findAll(input).map { it.value.toDouble() }.toList()
-    if (nums.size != 3 || !COORD_FILLER.matches(NUMBER.replace(input, ""))) return null
+    val clean = input.replace(COLOR_CODE, "")
+    LABELED_COORDS.find(clean)?.destructured?.let { (x, y, z) ->
+        return Vec3(x.toDouble(), y.toDouble(), z.toDouble())
+    }
+    parsePlainCoords(clean)?.let { return it }
+    val body = CHAT_BODY.find(clean)?.groupValues?.get(1) ?: return null
+    parsePlainCoords(body)?.let { return it }
+    for (run in NUMBER_RUN.findAll(body)) {
+        val nums = NUMBER.findAll(run.value).map { it.value.toDouble() }.toList()
+        if (nums.size == 3) return Vec3(nums[0], nums[1], nums[2])
+    }
+    return null
+}
+
+private fun parsePlainCoords(text: String): Vec3? {
+    val nums = NUMBER.findAll(text).map { it.value.toDouble() }.toList()
+    if (nums.size != 3 || !COORD_FILLER.matches(NUMBER.replace(text, ""))) return null
     return Vec3(nums[0], nums[1], nums[2])
 }
 

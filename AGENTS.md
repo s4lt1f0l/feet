@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents (Antigravity, etc.) when working
 
 ## Project
 
-Feet — client-side Fabric mod, Kotlin + Java mixins. Stripped-down base (forked from Odin, BSD 3-Clause — keep LICENSE): Odin's features were removed, keeping the ClickGUI/HUD framework; Feet's own features are built on top (Etherwarp Aim, Route Guide, Clock, Peach Blossom). Minecraft/loader/dependency versions live in `gradle.properties`; mod metadata in `src/main/resources/fabric.mod.json` (placeholders expanded from gradle properties at `processResources`).
+Feet — client-side Fabric mod, Kotlin + Java mixins. Stripped-down base (forked from Odin, BSD 3-Clause — keep LICENSE): Odin's features were removed, keeping the ClickGUI/HUD framework; Feet's own features are built on top (dungeon, Kuudra, SkyBlock, Rift and render modules; see `README.md`). Minecraft/loader/dependency versions live in `gradle.properties`; mod metadata in `src/main/resources/fabric.mod.json` (placeholders expanded from gradle properties at `processResources`).
 
 ## Commands
 
@@ -36,8 +36,8 @@ Toolchain targets Java 25 (Kotlin `jvmTarget = JVM_25`, mixin `compatibilityLeve
 - `CancellableEvent` + `postAndCatch()` lets handlers cancel vanilla behavior from mixins.
 
 **Modules** (`features/`):
-- Each feature is an `object X : Module(name, description, ...)` under `features/impl/<category>/`. Category is inferred from package name (dungeon/boss/render/skyblock/nether) unless passed explicitly.
-- Must be registered in the `registerModules(...)` list in `ModuleManager.kt` (currently `ClickGUIModule` in `clickgui/`, plus `Clock`, `PeachBlossom`, `EtherwarpAim`, `RouteGuide`).
+- Each feature is an `object X : Module(name, description, ...)` under `features/impl/<category>/`. Category is inferred from package name (dungeon/boss/render/skyblock/nether/rift) unless passed explicitly.
+- Must be registered in the `registerModules(...)` list in `ModuleManager.kt` (`ClickGUIModule` lives in `clickgui/`, all others in `features/impl/`).
 - Enabling subscribes module to EventBus, disabling unsubscribes. `@AlwaysActive` keeps it subscribed while disabled; `@DevModule` only loads in dev environment.
 - Settings declared as delegated properties: `private val foo by BooleanSetting(...)` (`provideDelegate` auto-registers). Types in `clickgui/settings/impl/`. HUDs: `private val hud by HUD(name, desc, toggleable) { example -> ...; w to h }` — lambda returns drawn size; `example` = editor preview.
 - Settings persist to `config/feet/feet-config.json` via `ModuleConfig` (keyed by lowercase module name / setting name — renaming either breaks saved configs).

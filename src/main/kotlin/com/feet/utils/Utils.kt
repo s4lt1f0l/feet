@@ -19,6 +19,7 @@ import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.*
+import kotlin.math.abs
 
 inline val String?.noControlCodes: String
     get() {
@@ -168,6 +169,17 @@ fun BlockPos.getBlockBounds() =
 
 fun Player.clickSlot(slotIndex: Int, button: Int = 0, containerInput: ContainerInput = ContainerInput.PICKUP) {
     mc.gameMode?.handleContainerInput(containerMenu.containerId, slotIndex, button, containerInput, this)
+}
+
+fun shortFormat(value: Double): String {
+    val a = abs(value)
+    val sign = if (value < 0) "-" else ""
+    return sign + when {
+        a >= 1e9 -> String.format(Locale.US, "%.2fB", a / 1e9)
+        a >= 1e6 -> String.format(Locale.US, "%.2fM", a / 1e6)
+        a >= 1e3 -> String.format(Locale.US, "%.1fk", a / 1e3)
+        else -> String.format(Locale.US, "%.0f", a)
+    }
 }
 
 fun formatNumber(numStr: String): String {

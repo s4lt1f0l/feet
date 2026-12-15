@@ -27,7 +27,7 @@ import com.feet.utils.skyblock.ChestReward
 import com.feet.utils.skyblock.ChestRewards
 import com.feet.utils.skyblock.Island
 import com.feet.utils.skyblock.KuudraPetLookup
-import com.feet.utils.tracker.FeetItemTracker.Companion.shortFormat
+import com.feet.utils.shortFormat
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.Slot

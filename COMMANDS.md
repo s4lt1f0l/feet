@@ -1,6 +1,6 @@
 ### THIS FILE LISTS INGAME COMMAND THAT THE MOD ADDS
 
-Feet 0.33.15. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
+Feet 0.35.2. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
 
 ## /feet
 
@@ -45,7 +45,7 @@ Needs the Navigation module enabled.
 |---|---|
 | `/fnav` | Lists every navigation target on this island. |
 | `/fnav <search>` | Lists targets matching the search (NPCs, areas, …); click one to navigate. |
-| `/fnav <x> <y> <z>` | Navigates to coordinates. Also accepts `10, 127, -938` and `x: 10, y: 127, z: -938`. |
+| `/fnav <x> <y> <z>` | Navigates to coordinates. Also accepts `10, 127, -938`, `x: 10, y: 127, z: -938`, or a full pasted chat line with coordinates. |
 | `/fnav all <type>` | Navigates through every target of a type (e.g. fairy souls). |
 | `/fnav clipboard` | Navigates through coordinates copied to the clipboard, shortest order (same as `optimized`). |
 | `/fnav clipboard ordered` | Same, in the order they were copied. |
