@@ -3,6 +3,8 @@ package com.feet.features.impl.rift
 import com.feet.FeetMod.mc
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
+import java.util.Optional
 
 /** Clickable checklist of all charms and the steps of the opened one, drawn into the rectangle given to [draw]. */
 class TimecharmList {
@@ -10,7 +12,7 @@ class TimecharmList {
     private class Row(val charm: Charm, val step: Step?)
 
     private var open: Charm? = TimecharmGuide.current()?.first
-    private var scroll = 0
+    private var scroll = TimecharmGuide.current()?.second.let { step -> rows().indexOfFirst { it.step === step } - 5 } // clamped in draw
 
     private var x = 0
     private var y = 0
@@ -23,6 +25,9 @@ class TimecharmList {
     }
 
     private fun inside(mouseX: Int, mouseY: Int) = mouseX in x until x + w && mouseY in y until y + h
+
+    /** Height that fits every row. */
+    fun height(): Int = (rows().size + 1) * LINE + PAD * 2
 
     private fun rowAt(rows: List<Row>, mouseX: Int, mouseY: Int): Row? {
         if (!inside(mouseX, mouseY) || mouseY < y + PAD) return null
@@ -49,6 +54,13 @@ class TimecharmList {
         }
         val help = mc.font.plainSubstrByWidth("§8Left-click: go there · Right-click: mark done", w - PAD * 2)
         g.text(mc.font, help, x + PAD, y + h - PAD - LINE + 2, -1)
+    }
+
+    /** Full title and tip of the hovered step (long titles are cut off in the list). Call before the screen draws. */
+    fun queueTooltip(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val step = rowAt(rows(), mouseX, mouseY)?.step ?: return
+        val lines = TimecharmGuide.wrap(step.title, "§e") + step.tip?.split("\n").orEmpty().flatMap { TimecharmGuide.wrap(it, "§7") }
+        g.setTooltipForNextFrame(mc.font, lines.map { Component.literal(it) }, Optional.empty(), mouseX, mouseY)
     }
 
     private fun text(row: Row, current: Step?): String {

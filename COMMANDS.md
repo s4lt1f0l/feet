@@ -1,6 +1,6 @@
 ### THIS FILE LISTS INGAME COMMAND THAT THE MOD ADDS
 
-Feet 0.36.2. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
+Feet 0.36.3. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
 
 ## /feet
 

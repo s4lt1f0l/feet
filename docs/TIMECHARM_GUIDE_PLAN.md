@@ -253,7 +253,7 @@ The player inventory isn't read from the API: on the Rift the game already shows
 
 ---
 
-## Stage 4: Side panel (0.36.3)
+## Stage 4: Side panel (0.36.3) — built 2026-12-15, in-game checks open
 
 ### Task 4.1: Checklist beside the inventory
 
@@ -261,16 +261,17 @@ The player inventory isn't read from the API: on the Rift the game already shows
 
 **Consumes:** `TimecharmList`
 
-- [ ] **Step 1:** `BooleanSetting("Side Panel", true, desc = "Checklist left of your inventory and the Rift Guide menu.")`.
-- [ ] **Step 2:** Show it on `InventoryScreen` and on containers whose title contains `Rift Guide`, under the same island rule as the HUD. Hook it like `MagicalPower`: `ScreenEvents.AFTER_INIT`, `afterBackground` to draw, `allowMouseScroll` to scroll, `ScreenEvent.MouseClick` to click and cancel.
-- [ ] **Step 3:** Place it at x 4, y 4, width `minOf(leftPos - 8, 230)`, full height. Hide it below 140 wide, as `MagicalPower` does.
-- [ ] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
+- [x] **Step 1:** `BooleanSetting("Side Panel", true, desc = "Checklist left of your inventory and the Rift Guide menu.")`.
+- [x] **Step 2:** Show it on `InventoryScreen` and on containers whose title contains `Rift Guide`, under the same island rule as the HUD. Hook it like `MagicalPower`: `ScreenEvents.AFTER_INIT`, `afterBackground` to draw, `allowMouseScroll` to scroll, `ScreenEvent.MouseClick` to click and cancel. Cancel the matching `MouseRelease` too: vanilla drops a carried item on release. Hovering a step shows its full title and tip, since 230 px cuts long titles.
+- [x] **Step 3:** Place it at x 4, y 4, width `minOf(leftPos - 8, 230)`, as high as its rows (at most the screen). Hide it below 140 wide, as `MagicalPower` does, and while `leftPos` isn't centered (recipe book open in that space).
+- [x] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
 
 **In-game checks, stage 4:**
 1. Panel shows in the inventory and in `/riftguide`, with the same progress as `/feet timecharm`.
 2. Clicking the panel never moves an item; clicking beside it works as before.
 3. Navigation's Areas List uses the same side. With both on, one can be moved or turned off; clicks on the panel must not also start an area path.
-4. Opening the recipe book shrinks or hides the panel without covering slots.
+4. Opening the recipe book hides the panel.
+5. Clicking the panel while carrying an item keeps the item on the cursor.
 
 ---
 

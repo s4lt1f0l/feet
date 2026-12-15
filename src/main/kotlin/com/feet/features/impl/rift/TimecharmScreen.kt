@@ -12,6 +12,7 @@ class TimecharmScreen : Screen(Component.literal("Timecharm Guide")) {
     override fun isPauseScreen() = false
 
     override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        list.queueTooltip(g, mouseX, mouseY)
         super.extractRenderState(g, mouseX, mouseY, partialTick)
         val w = minOf(360, width - 20)
         val h = minOf(320, height - 20)

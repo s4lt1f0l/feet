@@ -6,6 +6,7 @@ import com.feet.clickgui.settings.impl.ColorSetting
 import com.feet.events.LevelEvent
 import com.feet.events.MessageEvent
 import com.feet.events.RenderExtractEvent
+import com.feet.events.ScreenEvent
 import com.feet.events.TickEvent
 import com.feet.events.core.on
 import com.feet.features.Module
@@ -29,7 +30,12 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.phys.AABB
@@ -57,6 +63,7 @@ object TimecharmGuide : Module(
     private val marker by BooleanSetting("Marker", true, desc = "Marks the next step in the world. Hidden behind blocks.")
     private val color by ColorSetting("Color", Color(85, 255, 255, 1f), true, desc = "Marker color.")
     private val autoPath by BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")
+    private val sidePanel by BooleanSetting("Side Panel", true, desc = "Checklist left of your inventory and the Rift Guide menu.")
     private val hypixelApi by BooleanSetting("Hypixel API", true, desc = "Imports your progress once per game start. Sends your UUID to hypixel.odtheking.com, like the Kuudra pet lookup.")
 
     private const val LINE = 10
@@ -285,7 +292,7 @@ object TimecharmGuide : Module(
         }
     }
 
-    private fun wrap(text: String, color: String): List<String> {
+    fun wrap(text: String, color: String): List<String> {
         val lines = ArrayList<String>()
         var line = ""
         for (word in text.split(" ")) {
@@ -299,7 +306,54 @@ object TimecharmGuide : Module(
         return lines
     }
 
+    // ---- side panel ----
+
+    /** Kept between screens so the opened charm and scroll stay; a new one when the current charm changes. */
+    private var panel: TimecharmList? = null
+    private var panelCharm: Charm? = null
+    /** Screen the panel was last drawn on; null = not drawn. */
+    private var panelScreen: Screen? = null
+    private var panelPressed = false
+
+    private fun drawPanel(screen: Screen, g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        panelScreen = null
+        val (charm, step) = current() ?: return
+        val container = screen as AbstractContainerScreen<*>
+        val w = minOf(container.leftPos - 8, 230)
+        if (!sidePanel || w < 140 || !onStepIsland(step)) return
+        if (container.leftPos != (container.width - container.imageWidth) / 2) return // moved aside: the recipe book is open there
+        if (panelCharm !== charm) {
+            panelCharm = charm
+            panel = TimecharmList()
+        }
+        val list = panel ?: return
+        list.draw(g, 4, 4, w, minOf(list.height(), screen.height - 8), mouseX, mouseY)
+        panelScreen = screen
+    }
+
+    /** The list, if it's on [screen] right now. */
+    private fun panelOn(screen: Screen) = panel?.takeIf { enabled && panelScreen === screen }
+
     init {
+        ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+            if (screen !is InventoryScreen && !(screen is AbstractContainerScreen<*> && "Rift Guide" in screen.title.string.noControlCodes)) return@register
+            // Tooltips must be queued before the screen draws; panel right after the background (under the container).
+            ScreenEvents.beforeExtract(screen).register { s, g, mx, my, _ -> panelOn(s)?.queueTooltip(g, mx, my) }
+            ScreenEvents.afterBackground(screen).register { s, g, mx, my, _ -> if (enabled) drawPanel(s, g, mx, my) }
+            ScreenMouseEvents.allowMouseScroll(screen).register { s, mx, my, _, vy -> panelOn(s)?.scroll(mx.toInt(), my.toInt(), vy) != true }
+        }
+
+        on<ScreenEvent.MouseClick> {
+            panelPressed = !isCancelled && panelOn(screen)?.click(click.x().toInt(), click.y().toInt(), click.button()) == true
+            if (panelPressed) cancel()
+        }
+
+        // The game drops a carried item when the button is released outside the container: swallow that too.
+        on<ScreenEvent.MouseRelease> {
+            if (panelPressed) cancel()
+            panelPressed = false
+        }
+
         on<TickEvent.End> {
             scanChest()
             if (++tick % 20 != 0) return@on
