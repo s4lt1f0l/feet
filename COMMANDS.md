@@ -1,6 +1,6 @@
 ### THIS FILE LISTS INGAME COMMAND THAT THE MOD ADDS
 
-Feet 0.35.2. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
+Feet 0.36.0. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`); tab completes them.
 
 ## /feet
 
@@ -9,6 +9,7 @@ Feet 0.35.2. Module names with spaces take `_` instead (e.g. `Kuudra_P5_Timer`);
 | `/feet` | Opens the Click GUI (same as Right Shift). |
 | `/feet edithud` | Opens the HUD editor. |
 | `/feet dye` | Opens Dye Preview: try Hypixel dyes and helmet skins on your own armor. Only you see it. |
+| `/feet timecharm` | Opens the Timecharm Guide checklist. Left-click a step for a path, right-click to mark it done. Needs the module on. |
 | `/feet toggle module <name>` | Turns a module on or off. |
 | `/feet reset module <name>` | Resets all settings of a module to default. |
 | `/feet reset clickgui` | Resets the Click GUI window state (open sections, scroll). |

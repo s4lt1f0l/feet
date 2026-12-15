@@ -39,6 +39,7 @@ import com.feet.features.impl.rift.CruxTalisman
 import com.feet.features.impl.rift.DanceRoomHelper
 import com.feet.features.impl.rift.EnigmaSouls
 import com.feet.features.impl.rift.MirrorverseParkour
+import com.feet.features.impl.rift.TimecharmGuide
 import com.feet.features.impl.rift.VampireSlayer
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
@@ -80,7 +81,7 @@ object ModuleManager {
     init {
         registerModules(config = ModuleConfig(file = File(FeetMod.configFile, "feet-config.json")),
             ClickGUIModule, Clock, PeachBlossom, EtherwarpAim, RouteGuide, MobHealthBars, KuudraP5Timer, KuudraHitIndicator, KuudraReminders, ArmorStacks, CroesusProfit, SackValue, SendCoords, PartyCommands, LavaReplacement, Navigation, CpsCounter, ArmorHud,
-            UltraRareBookAlert, ItemList, DyePreview, MagicalPower, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer,
+            UltraRareBookAlert, ItemList, DyePreview, MagicalPower, DanceRoomHelper, MirrorverseParkour, CruxTalisman, EnigmaSouls, VampireSlayer, TimecharmGuide,
         )
 
         // hashmap, but would need to keep track when setting values change

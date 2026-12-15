@@ -10,6 +10,8 @@ import com.feet.features.ModuleManager
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
 import com.feet.features.impl.render.CpsCounter
+import com.feet.features.impl.rift.TimecharmGuide
+import com.feet.features.impl.rift.TimecharmScreen
 import com.feet.features.impl.skyblock.DyePreview
 import com.feet.features.impl.skyblock.PartyCommands
 
@@ -24,6 +26,11 @@ val mainCommand = Commodore("feet") {
 
     literal("dye").runs {
         mc.schedule { DyePreview.openScreen() }
+    }
+
+    literal("timecharm").runs {
+        if (TimecharmGuide.enabled) mc.schedule { mc.setScreenAndShow(TimecharmScreen()) }
+        else modMessage("§cEnable the §fTimecharm Guide §cmodule first (/feet).")
     }
 
     literal("reloadwaypoints").runs {

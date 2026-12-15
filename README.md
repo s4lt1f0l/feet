@@ -33,6 +33,7 @@ Open the Click GUI with Right Shift or `/feet`; `/feet edithud` opens the HUD ed
 
 **Rift**
 - **Vampire Slayer**, **Dance Room Helper**, **Mirrorverse Parkour**, **Enigma Souls**, **Crux Talisman**.
+- **Timecharm Guide**: next step to all 8 Timecharms, with HUD, marker and checklist (`/feet timecharm`).
 
 **Render**
 - **Armor HUD**, **Mob Health Bars**, **CPS Counter**, **Lava Replacement**, **Peach Blossom**.

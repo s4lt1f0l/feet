@@ -314,7 +314,7 @@ object ItemList : Module(
         }
         calcRect = intArrayOf(x, y - 1, x + w, y + 9)
         val hover = mx >= x && mx < x + w && my >= y - 1 && my < y + 9
-        g.text(font, if (hover) "§a$label" else "§7$label", x, y, -1)
+        g.text(font, if (hover) "§a$label" else "§e$label", x, y, -1)
     }
 
     private fun queueTooltip(screen: Screen, g: GuiGraphicsExtractor, mx: Int, my: Int) {
