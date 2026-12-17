@@ -21,7 +21,7 @@ Every stage is a working, installed build. Start the next one when the user has 
 | 3. Hypixel API | 0.36.2 | Imports secured Timecharms, some quests and Rift Ender Chest contents | Nothing |
 | 4. Side panel | 0.36.3 | Checklist beside the inventory and Rift Guide | Nothing |
 | 5. Highlights | 0.36.4 | Blood Effigies, Shen button numbers | Nothing |
-| 6. Rift Guide import | 0.36.5 | Ticks finished quests the API doesn't show clearly | Screenshots of one finished and one unfinished Rift Guide task, tooltip showing |
+| 6. Rift Guide import | 0.36.7 | Ticks finished quests the API doesn't show clearly | Screenshots of one finished and one unfinished Rift Guide task, tooltip showing |
 
 Stage 6 is last only because it waits for screenshots; it depends on stage 1 alone and can move up.
 
@@ -39,7 +39,7 @@ Stage 6 is last only because it waits for screenshots; it depends on stage 1 alo
 
 ### Release steps (end of every stage)
 
-- [ ] Set `mod_version`; update README, COMMANDS and RECAP.
+- [ ] Set `mod_version`; update README, CHANGELOG and RECAP.
 - [ ] `./gradlew build`. Expected: `BUILD SUCCESSFUL`, 3 `.fsh` files in the jar.
 - [ ] Install as in `AGENTS.md` (only while the game is closed), remove old jars from `build/libs`, run `./gradlew --stop`.
 - [ ] Tell the user which in-game checks are open.
@@ -275,20 +275,20 @@ The player inventory isn't read from the API: on the Rift the game already shows
 
 ---
 
-## Stage 5: Highlights (0.36.4)
+## Stage 5: Highlights (0.36.4) — built 2026-12-15, in-game checks open
 
 ### Task 5.1: Blood Effigies
 
 **Files:** Create `TimecharmHighlights.kt` (subscribed and drawn by `TimecharmGuide`'s events, no module of its own)
 
-**Produces:** `object TimecharmHighlights { fun tick(); fun render(event: RenderExtractEvent) }`
+**Produces:** `object TimecharmHighlights { fun load(); fun update(); fun reset(); fun render(event: RenderExtractEvent) }`
 
 These are the 6 effigies in Stillgore Château. Breaking one gives everyone there +2 Rift Damage for 20 minutes, which helps with the vampires of charm 7. They are not the two in the Walk of Fame, whose positions aren't known.
 
-- [ ] **Step 1:** Load the 6 positions with `SkyHanniRepo.load("RiftEffigies")` → `locations`, read by `SkyHanniRepo.vec`.
-- [ ] **Step 2:** Once per second read the sidebar line starting with `Effigies:` (team prefix + suffix, as in `IslandGraphs.scoreboardArea`, but keeping colors). The nth `⧯` is effigy n: gray = standing, red = broken. No such line → draw nothing.
-- [ ] **Step 3:** Box and `Effigy #n` text at every standing one, `depth = true`. `BooleanSetting("Blood Effigies", true)`.
-- [ ] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
+- [x] **Step 1:** Load the 6 positions with `SkyHanniRepo.load("RiftEffigies")` → `locations`, read by `SkyHanniRepo.vec`.
+- [x] **Step 2:** Once per second read the sidebar line starting with `Effigies:` (team prefix + suffix with colors, only of lines the sidebar shows: other teams can hold old text). The nth `⧯` is effigy n: gray = standing, red = broken. No such line → draw nothing.
+- [x] **Step 3:** Box and `Effigy #n` text at every standing one, `depth = true`. `BooleanSetting("Blood Effigies", true)`.
+- [x] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`.
 
 ### Task 5.2: Shen button numbers
 
@@ -296,10 +296,10 @@ These are the 6 effigies in Stillgore Château. Breaking one gives everyone ther
 
 Only numbers the buttons 1–7; the HUD tip already lists which to press, so the sequence you're on doesn't have to be tracked.
 
-- [ ] **Step 1:** While `8.shen` is the current step and you're within 25 blocks of `(-260, 19, -68)`, look once per second for wall stone buttons within 12 blocks sideways and 4 up or down of it. Stop looking once found, until the next world load.
-- [ ] **Step 2:** Accept only exactly 7 buttons facing the same way. Sort them left to right as you see them: along `facing.opposite.clockWise`. Otherwise draw nothing.
-- [ ] **Step 3:** Draw `1`–`7` in front of each with `drawText`, `depth = true`. `BooleanSetting("Shen Buttons", true)`.
-- [ ] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
+- [x] **Step 1:** While `8.shen` is the current step and you're within 25 blocks of `(-260, 19, -68)`, look once per second for wall stone buttons within 12 blocks sideways and 4 up or down of it. Stop looking once found, until the next world load.
+- [x] **Step 2:** Accept only exactly 7 buttons facing the same way (other sides may have more). Sort them left to right as you see them: along `facing.opposite.clockWise`. Otherwise draw nothing.
+- [x] **Step 3:** Draw `1`–`7` in front of each with `drawText`, `depth = true`. `BooleanSetting("Shen Buttons", true)`.
+- [x] **Step 4:** `./gradlew compileKotlin`. Expected: `BUILD SUCCESSFUL`. Then the Release steps.
 
 **In-game checks, stage 5:**
 1. Standing effigies are marked; breaking one removes its mark within a second or two.
@@ -308,7 +308,7 @@ Only numbers the buttons 1–7; the HUD tip already lists which to press, so the
 
 ---
 
-## Stage 6: Rift Guide import (0.36.5)
+## Stage 6: Rift Guide import (0.36.7)
 
 ### Task 6.1: Read finished quests from the menu
 
@@ -392,7 +392,7 @@ Positions are NPC or area coordinates. `needs` = `ITEM_ID ×count`. An empty Don
 
 Order for every protestor: hear the complaint, report it to Barry, go back and answer.
 
-Barry HQ isn't in SkyHanni's path map: a path there ends about 15 blocks short, and the marker shows the rest.
+Barry HQ isn't in SkyHanni's path map and is only reachable by the teleporter in Barry Center: outside, steps in there lead to the teleporter; inside, only the marker shows.
 
 | Id | Title | Pos | Done when | Tips |
 |---|---|---|---|---|

@@ -47,14 +47,15 @@ val ItemStack.texture: String?
     get() =
         get(DataComponents.PROFILE)?.partialProfile()?.properties?.get("textures")?.firstOrNull()?.value
 
-val strengthRegex = Regex("Strength: \\+(\\d+)")
+val strengthRegex = Regex("""^Strength:\s*\+([\d,]+(?:\.\d+)?)""")
+
+inline val ItemStack.weaponStrength: Double
+    get() = loreString.firstNotNullOfOrNull { line ->
+        strengthRegex.find(line.noControlCodes.trim())?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+    } ?: 0.0
 
 inline val ItemStack.strength: Int
-    get() = this.loreString.firstOrNull {
-        it.startsWith("Strength:")
-    }?.let { lineString ->
-        strengthRegex.find(lineString)?.groups?.get(1)?.value?.toIntOrNull()
-    } ?: 0
+    get() = weaponStrength.toInt()
 
 fun createSkullStack(textureHash: String): ItemStack {
     val stack = ItemStack(Items.PLAYER_HEAD)

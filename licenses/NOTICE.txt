@@ -9,6 +9,7 @@ licensed under the GNU Lesser General Public License v2.1 (see SkyHanni-LGPL-2.1
   src/main/kotlin/com/feet/features/impl/rift/MirrorverseParkour.kt
   src/main/kotlin/com/feet/features/impl/rift/CruxTalisman.kt
   src/main/kotlin/com/feet/features/impl/rift/EnigmaSouls.kt
+  src/main/kotlin/com/feet/features/impl/rift/TimecharmHighlights.kt
   src/main/kotlin/com/feet/features/impl/rift/VampireSlayer.kt
   src/main/kotlin/com/feet/utils/navigation/GraphUtils.kt
   src/main/kotlin/com/feet/utils/navigation/ChatActions.kt

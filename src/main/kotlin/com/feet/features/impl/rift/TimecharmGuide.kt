@@ -64,6 +64,9 @@ object TimecharmGuide : Module(
     private val color by ColorSetting("Color", Color(85, 255, 255, 1f), true, desc = "Marker color.")
     private val autoPath by BooleanSetting("Auto Path", true, desc = "Starts a path to the next step when you have no other path. Needs the Navigation module.")
     private val sidePanel by BooleanSetting("Side Panel", true, desc = "Checklist left of your inventory and the Rift Guide menu.")
+    val bloodEffigies by BooleanSetting("Blood Effigies", true, desc = "Marks the Blood Effigies in Stillgore Château you can break (+2 Rift Damage for 20 minutes each). Hidden behind blocks.")
+    val shenButtons by BooleanSetting("Shen Buttons", true, desc = "Numbers the stone buttons in the Cerebral Citadel while you solve them.")
+    private val correctAnswers by BooleanSetting("Correct Answers", true, desc = "Shows only the correct answer when Barry's protestors ask you something. You still click it yourself.")
     private val hypixelApi by BooleanSetting("Hypixel API", true, desc = "Imports your progress once per game start. Sends your UUID to hypixel.odtheking.com, like the Kuudra pet lookup.")
 
     private const val LINE = 10
@@ -152,6 +155,21 @@ object TimecharmGuide : Module(
 
     // ---- paths ----
 
+    /** Barry HQ lies below the paths of the Rift map and is only reachable by the teleporter in Barry Center. */
+    private val BARRY_HQ = AABB(-80.0, 50.0, -165.0, -30.0, 66.0, -128.0)
+    /** Back end of Barry Center; the exact teleporter spot isn't known. */
+    private val BARRY_TELEPORTER = Vec3(-10.0, 74.0, -111.0)
+
+    private fun inBarryHq(): Boolean = LocationUtils.isCurrentArea(Island.Rift) && mc.player?.position()?.let(BARRY_HQ::contains) == true
+
+    /** Where to go now for [step]: its spot or the teleporter on the way; null if it has none or you must leave Barry HQ first. */
+    private fun target(step: Step): Vec3? {
+        val pos = step.pos ?: return null
+        if (step.island != Island.Rift) return pos
+        val inside = inBarryHq()
+        return if (BARRY_HQ.contains(pos) == inside) pos else if (inside) null else BARRY_TELEPORTER
+    }
+
     /** Closer than this to a step's spot, no automatic path is needed. */
     private const val NEARBY_SQ = 10.0 * 10.0
 
@@ -160,8 +178,10 @@ object TimecharmGuide : Module(
 
     /** [track]: ends the path as soon as [step] is no longer the current one. */
     private fun startPath(step: Step, track: Boolean) {
+        if (inBarryHq()) return // no paths in there
+        val pos = target(step) ?: return
         pathed += step.id
-        IslandGraphs.pathFind(step.pos ?: return, step.title, condition = { !track || current()?.second === step })
+        IslandGraphs.pathFind(pos, step.title, condition = { (!track || current()?.second === step) && target(step) == pos })
     }
 
     /** Never replaces another path: the player's own route finishes first. */
@@ -169,7 +189,7 @@ object TimecharmGuide : Module(
         if (!autoPath || !Navigation.enabled || IslandGraphs.currentIslandGraph == null) return
         if (IslandGraphs.isNavigating || NavigateAll.currentlyNavigating) return
         val step = current()?.second ?: return
-        val pos = step.pos ?: return
+        val pos = target(step) ?: return
         if (step.id in pathed || !LocationUtils.isCurrentArea(step.island)) return
         val player = mc.player ?: return
         if (player.position().distanceToSqr(pos) < NEARBY_SQ) pathed += step.id else startPath(step, track = true)
@@ -282,6 +302,10 @@ object TimecharmGuide : Module(
             add("§b§lTimecharms §f${TimecharmData.charms.count { isSecured(it) }}/8")
             add("§a${charm.name}")
             addAll(wrap(step.title, "§e"))
+            if (step.pos != null && LocationUtils.isCurrentArea(step.island)) when (target(step)) {
+                null -> add("§bFirst: leave Barry HQ by the teleporter")
+                BARRY_TELEPORTER -> add("§bFirst: take the teleporter in Barry Center")
+            }
             for (need in step.needs) {
                 val have = owned(need.id)
                 val stored = inChest(need.id)
@@ -361,21 +385,33 @@ object TimecharmGuide : Module(
             checkItems()
             updateHud()
             autoPath()
+            TimecharmHighlights.update()
         }
 
-        on<LevelEvent.Load> { pathed.clear() }
+        on<LevelEvent.Load> {
+            pathed.clear()
+            TimecharmHighlights.reset()
+        }
 
         on<MessageEvent.Chat> { checkChat(message.trim()) }
+
+        on<MessageEvent.ModifyChat> {
+            if (correctAnswers && LocationUtils.isCurrentArea(Island.Rift)) TimecharmAnswers.solve(component)?.let { component = it }
+        }
+
+        TimecharmHighlights.load()
+        on<RenderExtractEvent> { TimecharmHighlights.render(this) }
 
         on<RenderExtractEvent> {
             if (!marker) return@on
             val step = current()?.second ?: return@on
-            val pos = step.pos ?: return@on
+            val pos = target(step) ?: return@on
             if (!LocationUtils.isCurrentArea(step.island)) return@on
             val block = BlockPos.containing(pos)
             drawStyledBox(AABB(block), color, BoxStyle.FILLED_OUTLINE, depth = true)
             drawBeaconBeam(block, color)
-            drawText("§b${step.title}", Vec3.atCenterOf(block).add(0.0, 2.0, 0.0), 1.5f, depth = true)
+            val title = if (pos == BARRY_TELEPORTER) "Teleporter to Barry HQ" else step.title
+            drawText("§b$title", Vec3.atCenterOf(block).add(0.0, 2.0, 0.0), 1.5f, depth = true)
         }
     }
 }
