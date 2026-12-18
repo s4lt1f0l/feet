@@ -5,16 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mojang.blaze3d.platform.InputConstants
 import com.feet.FeetMod
-import com.feet.clickgui.HudLayer
-import com.feet.clickgui.settings.AlwaysActive
-import com.feet.clickgui.settings.DevModule
-import com.feet.clickgui.settings.Setting
-import com.feet.clickgui.settings.impl.HUDSetting
-import com.feet.clickgui.settings.impl.HudElement
+import com.feet.ui.HudLayer
+import com.feet.ui.settings.AlwaysActive
+import com.feet.ui.settings.DevModule
+import com.feet.ui.settings.Setting
+import com.feet.ui.settings.HUDSetting
+import com.feet.ui.settings.HudElement
 import com.feet.events.core.EventBus
-import com.feet.clickgui.ClickGUIModule
-import com.feet.clickgui.Toasts
-import com.feet.clickgui.theme.Tokens
+import com.feet.ui.ClickGUIModule
+import com.feet.ui.Toasts
+import com.feet.ui.theme.Tokens
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.Island
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -152,14 +152,14 @@ abstract class Module(
             return when {
                 packageName.contains("dungeon") -> Category.DUNGEON
                 packageName.contains("boss") -> Category.BOSS
-                packageName.contains("nether") -> Category.KUUDRA
+                packageName.contains("kuudra") -> Category.KUUDRA
                 packageName.contains("render") -> Category.RENDER
                 packageName.contains("skyblock") -> Category.SKYBLOCK
                 packageName.contains("rift") -> Category.RIFT
                 else -> throw IllegalStateException(
                     "Module ${clazz.name} failed to get category from the package it is in." +
                             "Either manually assign a category," +
-                            " or put it under any valid package (dungeon, boss, nether, render, skyblock, rift))"
+                            " or put it under any valid package (dungeon, boss, kuudra, render, skyblock, rift))"
                 )
             }
         }

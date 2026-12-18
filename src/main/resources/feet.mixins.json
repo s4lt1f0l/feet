@@ -7,29 +7,29 @@
     "defaultRequire": 1
   },
   "client": [
-    "mixins.AbstractContainerScreenMixin",
-    "mixins.BossBarHealthOverlayMixin",
-    "mixins.ChatComponentMixin",
-    "mixins.ChatScreenMixin",
-    "mixins.ClientLevelMixin",
-    "mixins.ClientPacketListenerMixin",
-    "mixins.EntityRenderDispatcherMixin",
-    "mixins.FluidStateModelSetMixin",
-    "mixins.GUIMixin",
-    "mixins.HumanoidMobRendererMixin",
-    "mixins.KeyBindingMixin",
-    "mixins.LivingEntityRendererMixin",
-    "mixins.MinecraftMixin",
-    "mixins.MultiPlayerGameModeMixin",
-    "mixins.ScreenMixin",
-    "mixins.TextColorMixin"
+    "AbstractContainerScreenMixin",
+    "BossBarHealthOverlayMixin",
+    "ChatComponentMixin",
+    "ChatScreenMixin",
+    "ClientLevelMixin",
+    "ClientPacketListenerMixin",
+    "EntityRenderDispatcherMixin",
+    "FluidStateModelSetMixin",
+    "GUIMixin",
+    "HumanoidMobRendererMixin",
+    "KeyBindingMixin",
+    "LivingEntityRendererMixin",
+    "MinecraftMixin",
+    "MultiPlayerGameModeMixin",
+    "ScreenMixin",
+    "TextColorMixin"
   ],
   "mixins": [
-    "mixins.AbstractContainerMenuMixin",
-    "mixins.ConnectionMixin",
-    "mixins.EntityMixin",
-    "mixins.LevelChunkMixin",
-    "mixins.LivingEntityMixin",
-    "mixins.SynchedEntityDataMixin"
+    "AbstractContainerMenuMixin",
+    "ConnectionMixin",
+    "EntityMixin",
+    "LevelChunkMixin",
+    "LivingEntityMixin",
+    "SynchedEntityDataMixin"
   ]
 }

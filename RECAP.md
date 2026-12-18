@@ -1,6 +1,6 @@
 # Feet Mod — Project Memory
 
-- **Current Version**: **0.37.0** (built, installed and committed 2026-12-17; 0.36.0–0.37.0 not pushed). Almost everything since 0.25.1 is **untested in game**.
+- **Current Version**: **0.37.2** (installed 2026-12-17, not committed: project folder cleanup + movable `P5 Countdown` HUD (`Show Title` removed) + Edit HUD pick fix; last commit 0.37.0 `2019e5d`). Almost everything since 0.25.1 is **untested in game**.
 - **Repo / Branch**: `feet-base` → `origin/feet-base` (`github.com/s4lt1f0l/feet`); pushed up to `3050f6e` (0.35.2, 2026-12-15). Update `README.md` before a push.
 - **User TODOs** (`TODO.txt`, **never commit**): mute specific player.
 - Older detail (stats, coords, history): `git show 5cff24b:RECAP.md`, `git show 6359de1:RECAP.md`, `git show 62ae1ce:RECAP.md`
@@ -14,7 +14,7 @@
 - **Agent config**: root `AGENTS.md` (auto-loaded from CWD up to repo root; files in `agents/` are not). `agy` CLI (`~/.gemini/antigravity-cli/settings.json`, protected from agent edits, or `/config`): `"toolPermission": "always-proceed"` confirmed official; `"colorScheme"` presets only (`"terminal"` inherits host terminal foreground/ANSI colors, plus `"dark"`, `"tokyo night"`, `"solarized dark"`, etc. — no per-role custom hex). `cavecrew` plugin specs live in `~/.gemini/antigravity-cli/plugins/caveman/agents/cavecrew-{investigator,builder,reviewer}.md` (register via `define_subagent` when `/caveman:cavecrew` is active).
 - **Skills (global, 2026-12-15)**: `brainstorming` + `writing-plans` (`obra/superpowers`) for new modules; their test / auto-commit / subagent steps yield to `AGENTS.md`. Timecharm guide plan = `docs/TIMECHARM_GUIDE_PLAN.md` (rewritten 2026-12-15, see Pending).
 - **User's Hypixel-risk decisions**: Last Breath party auto-send accepted (default off); P5 danger zone HUD accepted; Rift features depth-tested only; Party Commands auto replies + auto requeue accepted; Ragnarock `Announce in Party` accepted (default off).
-- **Licenses**: Odin (BSD 3-Clause). Credited in `licenses/` + `NOTICE`: SkyHanni (LGPL), IQ (Apache-2.0), NEU-REPO / REI (MIT), SkyOcean (MIT code only; `meowdding-repo` MIT). ItemList (OperationPotato) has **no license** → never copy its code. Devonian (Synnerz) is **GPL-3** → ideas only, no code.
+- **Licenses**: Odin (BSD 3-Clause). Credited in `licenses/` + `NOTICE` (packed into jar via `processResources`; `src/main/resources/licenses/` and unused `Inter-OFL-1.1.txt` removed in 0.37.1): SkyHanni (LGPL), IQ (Apache-2.0), NEU-REPO / REI (MIT), SkyOcean (MIT code only; `meowdding-repo` MIT). ItemList (OperationPotato) has **no license** → never copy its code. Devonian (Synnerz) is **GPL-3** → ideas only, no code.
 - **JDK / memory / install**: Temurin 25.0.5.8 (MS OpenJDK 25.0.1 C2 JIT crash). No page file (31.6 GB commit limit), game `-Xmx6016m` → `gradlew --stop` after builds. Running game locks the mods jar → test lock via PowerShell `[IO.File]::Open(path,'Open','ReadWrite','None')` (`tasklist` window-title grep misses the game); never leave two Feet jars in `mods/`, build only while locked and install when closed/asked.
 - **Startup crashes**:
   - Never build `ItemStack` in a module's field init (`Components not bound yet` NPE in `ModuleManager.<clinit>`) → use `by lazy`.
@@ -28,8 +28,10 @@
 
 ## Click GUI & HUD Editor
 
-- Single centered window (460×280 GUI px; `Tokens.kt`, `clickgui/ui/kit/`, `Window.kt`), Minecraft font only, `/feet reset clickgui`, `ClickGUI.returnTo` (Item List ⚙). GUI Size 1–4 applied on mouse release via own `leftHeld`.
+- Single centered window (460×280 GUI px; `ui/theme/Tokens.kt`, `ui/kit/`, `ui/window/Window.kt`), Minecraft font only, `/feet reset clickgui`, `ClickGUI.returnTo` (Item List ⚙). GUI Size 1–4 applied on mouse release via own `leftHeld`.
+- Unified UI & cleaned package layout (0.37.1): `mixin/`, `ui/` (with `settings/`, `theme/`, `kit/`, `window/`, `compose/`), `features/{dungeon,kuudra,render,rift/timecharm,skyblock}`, `utils/{render,skyblock,itemlist,navigation}`.
 - HUD editor: snaps (Shift = free), corner scale handle, ghosts for disabled HUDs. `Matrix3x2fStack` max depth **16** → HUD previews via `Overlay.defer` with scissor clip + try/finally pose.
+- **Edit HUD pick bug (fixed in 0.37.2)**: HUDs scaled <100% (e.g. `300×100` `ScreenAlert` HUDs at 50–90%) keep unscaled `content` + outer `Box` bounds in `HudLayer.Hud`; `UiNode.pick` skips `inert` and non-interactive nodes (`pointer`/`onScroll`/`onPress`/`tag` all null) so invisible boxes pass clicks/hover/scroll through.
 - Unported HTML mockups: `VF7GhfjLQVX3gLeKkUByz2`, `EzUUYaTk9BnNwqUX5SQeUT`.
 
 ---
@@ -53,7 +55,7 @@
     - P5 (64.9k arrow-hit sounds, everyone's arrows): hits are dense within **~6 blocks** horizontally of his center, beyond that flat background (walls / ground), vs the client box's 7.8. Height 3–12 above his feet, median 6.6; 90% on the side facing the lair middle, median 2.2 blocks toward it.
   - Open unknown: `ClientboundDamageEventPacket` source ids via ViaVersion.
 - **P5 & Reminders**:
-  - P5 zero = `(-101.5, 6, -105.7)`. Holes: E `(-75,12,-104)`, N `(-98,13,-136)`, W `(-132,9,-105)`, S `(-105,11,-76.5)`. Danger zones terracotta green→red, 16t each, y 3–5. Peek Tracer depth-tested.
+  - P5 zero = `(-101.5, 6, -105.7)`. Holes: E `(-75,12,-104)`, N `(-98,13,-136)`, W `(-132,9,-105)`, S `(-105,11,-76.5)`. Danger zones terracotta green→red, 16t each, y 3–5. Peek Tracer depth-tested. `P5 Countdown` movable HUD (`countdownHud`, 0.37.1); vanilla `Show Title` removed in `0.37.2` (`P5 Countdown` is the only countdown HUD, which also fixes `P5 Timer` overwriting `Ragnarock`'s vanilla `Title` every frame in Kuudra).
   - `SWAP TO HOLLOW` on `recovered.*?\(6/6\)`. Build piles (y 78.15): Shop `(-98,-112.93)`, Slash `(-98,-99.07)`, X `(-106,-112.93)`, Equals `(-106,-99.07)`, Triangle `(-94,-106)`, X Cannon `(-110,-106)` (IQ naming wrong for Equals/Triangle). Safespots: Shop `(-87.5,78,-127.5)`, X Cannon `(-129.5,78,-114.5)`, Square `(-139.5,78,-90.5)`. Elle chat: `"Head over to the main platform"` = supplies, `"Great work collecting my supplies"` = build, `"Ballista is finally ready"` = build done, `"Click HERE to re-queue into Kuudra's Hollow!"` = reliable run end (Elle `"Good job"` only appeared in 1/6 runs).
 - **Solo DPS (P5 Timer HUD `Solo DPS`, 0.33.17)**: from 2026-12 chat logs (`logs/*.log.gz`, 671 runs with final kills):
   - Kuudra ghosts **respawn** in P1–P3 (same player dies again 2–45 s later, no respawn chat line). P4/P5 deaths print `<name> was FINAL KILLED by Kuudra!` (own name, not "You") = permanent; the **last** player's death prints only the ghost line (run fails). 118 runs reached 3 final kills (solo).
@@ -96,7 +98,7 @@
   - Leader tracked from chat: `"party finder"` + `"dungeon finder"` queue lines, invite/transfer/`/p list`, and `X entered Kuudra's Hollow / The Catacombs` (only leader enters). `HypixelModAPI` `ClientboundPartyInfoPacket` is an unused fallback option.
   - `!dt` bypasses `config/feet/party-blacklist.json`, applies for one run only (cleared at run end; `!dt` during Requeue Delay window applies to next run), `!undt` removed.
   - Auto Requeue (`/instancerequeue` after `> EXTRA STATS <` / Kuudra re-queue line) skipped on `!dt`, member leave (`Stop On Leave`), or non-leader.
-- **Ragnarock (`Ragnarock.kt`, 0.37.0, untested in game)**:
+- **Ragnarock (`Ragnarock.kt`, 0.37.0, cast detection + strength math verified in game 2026-12-17, e.g. `610×1.5=+915❁`)**:
   - Hypixel switched Ragnarock's cast-complete sound (Dec 15, 2026) from vanilla `entity.wolf.death` to custom pack sounds `hypixel_skyblock:mob.wolf_howl1`/`2` (still pitch `1.4920635f` = `94/63`), breaking Odin's check.
   - Dual detection: `ClientboundSoundPacket` (`hypixel_skyblock:mob.wolf_howl*` or legacy `SoundEvents.WOLF_SOUNDS` adult death at pitch `1.4920635f`) + raw action bar (`CASTING IN ` while holding `RAGNAROCK_AXE` → `CASTING` or `CANCELLED`), with 10s cast / 2s cancel dedup and cached Strength across quick weapon swaps.
   - `ItemUtils.kt` `ItemStack.weaponStrength` (and `ItemStack.strength`) strips control codes/commas and handles decimals before multiplying by `1.5`. Message presets (`Odin`, `Compact`, `Detailed`, `Custom`), Cast/Cancel alerts (`Title`, `Callout`, `Neon`, `Glitch`, `Flashy` + `Ragnarock Alerts` HUD), default-off `Announce in Party`.
@@ -116,8 +118,8 @@
 ## Pending & Open Items
 
 1. **In-game testing**: almost everything since 0.25.1 (including 0.35.0 Armor Stacks, 0.33.20–21 wiki soulbound / families, 0.33.19 MP inherited recomb / family pruning, 0.33.17 Solo DPS HUD, 0.33.x LB HP/spawn matching, LoreFixes, MP lore/total/Powder Anvil, Party Finder leader & `!dt`, Armor HUD alignment).
-2. **Timecharm Guide (stages 1–5 built: 0.36.0 core, 0.36.1 auto path + Rift Ender Chest, 0.36.2 Hypixel API, 0.36.3 side panel, 0.36.4 Blood Effigies + Shen button numbers; 0.36.5 correct answers in chat, 0.36.6 Barry HQ teleporter; seen working in game: NPC chat detection for Barry + all 7 protestors)**: plan + step tables + open in-game checks in `docs/TIMECHARM_GUIDE_PLAN.md` (`.old.md` = first draft, known mistakes). Next: 6 Rift Guide import (0.36.7, needs user screenshots of a finished + unfinished task). Not planned: live Rift Time vs gates, recipe clicks, Ubik, Breach.
-   - Code: `features/impl/rift/Timecharm{Data,Guide,List,Screen,Api,Highlights,Answers}.kt`, `utils/skyblock/HypixelProfiles.kt` (shared with `KuudraPetLookup`); `config/feet/timecharm-guide.json` per profile (`done` step ids, never rename; `chest` page title → id → count). `Progress` needs defaults on every parameter (Gson).
+2. **Timecharm Guide (stages 1–5 built: 0.36.0 core, 0.36.1 auto path + Rift Ender Chest, 0.36.2 Hypixel API, 0.36.3 side panel, 0.36.4 Blood Effigies + Shen button numbers; 0.36.5 correct answers in chat, 0.36.6 Barry HQ teleporter; seen working in game: NPC chat detection for Barry + all 7 protestors)**: plan + step tables + open in-game checks in `docs/TIMECHARM_GUIDE_PLAN.md`. Next: 6 Rift Guide import (0.36.7, needs user screenshots of a finished + unfinished task). Not planned: live Rift Time vs gates, recipe clicks, Ubik, Breach.
+   - Code: `features/rift/timecharm/Timecharm{Data,Guide,List,Screen,Api,Highlights,Answers}.kt`, `utils/skyblock/HypixelProfiles.kt` (shared with `KuudraPetLookup`); `config/feet/timecharm-guide.json` per profile (`done` step ids, never rename; `chest` page title → id → count). `Progress` needs defaults on every parameter (Gson).
    - Owning a charm item ticks only up to the step that gives it (`1.elise` comes after). Auto path never replaces another route, once per step per world, skipped within 10 blocks. Chest scanned every tick while open (else items count twice).
    - Side panel: hidden while the recipe book is open (`leftPos` not centered). **Vanilla drops a carried item on mouse release** (`AbstractContainerScreen.mouseReleased`), so a panel that cancels the press must cancel the release too. Item List (page arrows, empty grid) and the Magical Power panel only cancel the press → same bug likely there, not fixed, not reproduced.
    - Highlights (`TimecharmHighlights.kt`): effigy color parsing tested outside the game (styles and § codes). Shen buttons = the only group of exactly 7 wall stone buttons facing one way within 12 blocks of `(-260,19,-68)`; nothing drawn if that doesn't fit. `BlockPos.betweenClosed` reuses one mutable position → `.immutable()` before filtering.

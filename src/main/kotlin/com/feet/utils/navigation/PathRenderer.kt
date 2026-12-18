@@ -3,8 +3,8 @@ package com.feet.utils.navigation
 
 import com.feet.FeetMod.mc
 import com.feet.events.RenderExtractEvent
-import com.feet.utils.Color
-import com.feet.utils.Color.Companion.withAlpha
+import com.feet.utils.render.Color
+import com.feet.utils.render.Color.Companion.withAlpha
 import com.feet.utils.navigation.GraphUtils.playerPosition
 import com.feet.utils.render.drawFilledBox
 import com.feet.utils.render.drawLine

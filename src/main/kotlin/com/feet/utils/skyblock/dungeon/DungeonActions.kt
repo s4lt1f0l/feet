@@ -12,7 +12,7 @@ import com.feet.events.core.on
 import com.feet.events.core.onReceive
 import com.feet.utils.containsOneOf
 import com.feet.utils.equalsOneOf
-import com.feet.utils.etherwarpData
+import com.feet.utils.skyblock.etherwarpData
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket

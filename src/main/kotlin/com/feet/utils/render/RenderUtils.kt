@@ -4,8 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import com.feet.FeetMod.mc
 import com.feet.events.RenderExtractEvent
-import com.feet.utils.Color
-import com.feet.utils.Color.Companion.multiplyAlpha
+import com.feet.utils.render.Color
+import com.feet.utils.render.Color.Companion.multiplyAlpha
 import com.feet.utils.addVec
 import com.feet.utils.center
 import net.fabricmc.fabric.api.client.rendering.v1.SubmitRenderPhases

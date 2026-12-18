@@ -1,7 +1,7 @@
 package com.feet.utils.itemlist
 
 import com.feet.FeetMod.mc
-import com.feet.features.impl.skyblock.ItemList
+import com.feet.features.skyblock.ItemList
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent

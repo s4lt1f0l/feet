@@ -6,13 +6,13 @@ import com.feet.commands.navigationCommand
 import com.feet.events.EventDispatcher
 import com.feet.events.core.EventBus
 import com.feet.features.ModuleManager
-import com.feet.utils.IrisCompatability
+import com.feet.utils.render.IrisCompatability
 import com.feet.utils.ServerUtils
-import com.feet.utils.handlers.TickTasks
+import com.feet.utils.TickTasks
 import com.feet.utils.render.ItemStateRenderer
 import com.feet.utils.render.NoDepthFeatureRenderer
 import com.feet.utils.skyblock.SkyblockProfile
-import com.feet.utils.ui.widget.CustomGUIImpl
+import com.feet.ui.CustomGUIImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import net.fabricmc.api.ClientModInitializer

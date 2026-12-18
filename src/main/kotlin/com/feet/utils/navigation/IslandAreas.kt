@@ -4,7 +4,7 @@ package com.feet.utils.navigation
 import com.feet.FeetMod
 import com.feet.FeetMod.mc
 import com.feet.events.RenderExtractEvent
-import com.feet.utils.Color
+import com.feet.utils.render.Color
 import com.feet.utils.navigation.IslandGraphs.pathFind
 import com.feet.utils.render.drawText
 import kotlinx.coroutines.Dispatchers

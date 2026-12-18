@@ -5,7 +5,7 @@ package com.feet.config
 import com.google.gson.*
 import com.feet.FeetMod
 import com.feet.FeetMod.logger
-import com.feet.clickgui.settings.Saving
+import com.feet.ui.settings.Saving
 import com.feet.features.Module
 import java.io.File
 

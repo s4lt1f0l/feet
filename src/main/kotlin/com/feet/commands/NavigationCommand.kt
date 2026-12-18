@@ -1,7 +1,7 @@
 // Adapted from SkyHanni (https://github.com/hannibal002/SkyHanni) /shnavigate, /shnavall, /shnavclipboard, LGPL-2.1.
 package com.feet.commands
 
-import com.feet.features.impl.skyblock.Navigation
+import com.feet.features.skyblock.Navigation
 import com.feet.utils.modMessage
 import com.feet.utils.navigation.ChatActions
 import com.feet.utils.navigation.GraphNodeTag

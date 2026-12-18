@@ -54,7 +54,7 @@ Stage 6 is last only because it waits for screenshots; it depends on stage 1 alo
 
 ## File Structure
 
-New files are in `src/main/kotlin/com/feet/features/impl/rift/` unless a path is given.
+New files are in `src/main/kotlin/com/feet/features/rift/timecharm/` unless a path is given.
 
 | File | Stage | Responsibility |
 |---|---|---|

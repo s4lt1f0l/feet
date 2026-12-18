@@ -3,17 +3,17 @@ package com.feet.commands
 import com.github.stivais.commodore.Commodore
 import com.github.stivais.commodore.utils.SyntaxException
 import com.feet.FeetMod.mc
-import com.feet.clickgui.ClickGUI
-import com.feet.clickgui.ClickGUIModule
-import com.feet.clickgui.HudManager
+import com.feet.ui.ClickGUI
+import com.feet.ui.ClickGUIModule
+import com.feet.ui.HudManager
 import com.feet.features.ModuleManager
 import com.feet.utils.modMessage
 import com.feet.utils.skyblock.dungeon.OdinWaypointReader
-import com.feet.features.impl.render.CpsCounter
-import com.feet.features.impl.rift.TimecharmGuide
-import com.feet.features.impl.rift.TimecharmScreen
-import com.feet.features.impl.skyblock.DyePreview
-import com.feet.features.impl.skyblock.PartyCommands
+import com.feet.features.render.CpsCounter
+import com.feet.features.rift.timecharm.TimecharmGuide
+import com.feet.features.rift.timecharm.TimecharmScreen
+import com.feet.features.skyblock.DyePreview
+import com.feet.features.skyblock.PartyCommands
 
 val mainCommand = Commodore("feet") {
     runs {

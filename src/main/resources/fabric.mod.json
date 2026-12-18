@@ -9,7 +9,7 @@
   "environment": "client",
   "entrypoints": {
     "modmenu": [
-      "com.feet.clickgui.ModMenuIntegration"
+      "com.feet.ui.ModMenuIntegration"
     ],
     "client": [
       {

@@ -1,9 +1,9 @@
 package com.feet.utils.skyblock
 
-import com.feet.utils.ItemPrices
-import com.feet.utils.customData
-import com.feet.utils.itemId
-import com.feet.utils.loreString
+import com.feet.utils.skyblock.ItemPrices
+import com.feet.utils.skyblock.customData
+import com.feet.utils.skyblock.itemId
+import com.feet.utils.skyblock.loreString
 import com.feet.utils.noControlCodes
 import com.feet.utils.romanToInt
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen

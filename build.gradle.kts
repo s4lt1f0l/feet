@@ -89,6 +89,10 @@ tasks {
         filesMatching("fabric.mod.json") {
             expand(getProperties())
         }
+
+        from(rootProject.file("licenses")) {
+            into("licenses")
+        }
     }
 
     compileKotlin {

@@ -1,7 +1,7 @@
 package com.feet.utils
 
 import com.feet.FeetMod.mc
-import com.feet.clickgui.ClickGUIModule
+import com.feet.ui.ClickGUIModule
 import net.minecraft.client.gui.components.ChatComponent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style

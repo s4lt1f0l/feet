@@ -32,17 +32,17 @@ Toolchain targets Java 25 (Kotlin `jvmTarget = JVM_25`, mixin `compatibilityLeve
 **Events** (`events/`, `events/core/`):
 - Custom `EventBus`. Listeners register via `on<EventType> { ... }`, `onReceive<PacketType> { }`, `onSend<PacketType> { }` — normally inside an object's `init` block.
 - Listeners are keyed by the subscriber's *class*; they only run while that object is subscribed (`EventBus.subscribe/unsubscribe`). Invokers are rebuilt on subscribe changes.
-- Events are posted from Java mixins (`src/main/java/com/feet/mixin/mixins/`) and from `EventDispatcher` (Fabric API callbacks → Odin events). New mixins must be listed in `src/main/resources/feet.mixins.json`. Access widener: `src/main/resources/feet.accesswidener`.
+- Events are posted from Java mixins (`src/main/java/com/feet/mixin/`) and from `EventDispatcher` (Fabric API callbacks → Odin events). New mixins must be listed in `src/main/resources/feet.mixins.json`. Access widener: `src/main/resources/feet.accesswidener`.
 - `CancellableEvent` + `postAndCatch()` lets handlers cancel vanilla behavior from mixins.
 
 **Modules** (`features/`):
-- Each feature is an `object X : Module(name, description, ...)` under `features/impl/<category>/`. Category is inferred from package name (dungeon/boss/render/skyblock/nether/rift) unless passed explicitly.
-- Must be registered in the `registerModules(...)` list in `ModuleManager.kt` (`ClickGUIModule` lives in `clickgui/`, all others in `features/impl/`).
+- Each feature is an `object X : Module(name, description, ...)` under `features/<category>/`. Category is inferred from package name (dungeon/boss/kuudra/render/skyblock/rift) unless passed explicitly.
+- Must be registered in the `registerModules(...)` list in `ModuleManager.kt` (`ClickGUIModule` lives in `ui/`, all others in `features/<category>/`).
 - Enabling subscribes module to EventBus, disabling unsubscribes. `@AlwaysActive` keeps it subscribed while disabled; `@DevModule` only loads in dev environment.
-- Settings declared as delegated properties: `private val foo by BooleanSetting(...)` (`provideDelegate` auto-registers). Types in `clickgui/settings/impl/`. HUDs: `private val hud by HUD(name, desc, toggleable) { example -> ...; w to h }` — lambda returns drawn size; `example` = editor preview.
+- Settings declared as delegated properties: `private val foo by BooleanSetting(...)` (`provideDelegate` auto-registers). Types in `ui/settings/`. HUDs: `private val hud by HUD(name, desc, toggleable) { example -> ...; w to h }` — lambda returns drawn size; `example` = editor preview.
 - Settings persist to `config/feet/feet-config.json` via `ModuleConfig` (keyed by lowercase module name / setting name — renaming either breaks saved configs).
 
-**UI**: ClickGUI/HUD editor in `clickgui/`; custom UI framework in `utils/ui/` built on bundled Compose runtime (state via `mutableStateOf`, e.g. `Module.enabled`). Compose runtime is shaded via the `bundled` configuration.
+**UI**: ClickGUI/HUD editor and custom Compose-based UI framework in `ui/` (state via `mutableStateOf`, e.g. `Module.enabled`). Compose runtime is shaded via the `bundled` configuration.
 
 Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see `IrisCompatability`).
 ### MUST DO:
@@ -53,7 +53,7 @@ Optional integrations**: ModMenu and Iris are `compileOnly` — guard usage (see
 - YOU WILL HAVE TO ASK ME AS MANY QUESTIONS AS YOU NEED TO CLARIFY MY INTENTIONS
 - AFTER EVERY COMMIT, SUMMARIZE RECAP.md ONCE, ONLY KEEP THE FINDINGS.
 - UPDATE README.md BEFORE EVERY PUSH.
-- ADD EVERY INSTALLED BUILD TO `CHANGELOG.md` (newest first, written for players).
+- ADD TO `CHANGELOG.md` ON EVERY **MINOR** VERSION UPDATE (newest first, written for players).
 
 ## Hypixel Rules (Allowed Modifications)
 

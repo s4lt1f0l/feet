@@ -1,10 +1,10 @@
 package com.feet.utils.render
 
-import com.feet.utils.Color.Companion.alpha
-import com.feet.utils.Color.Companion.blue
-import com.feet.utils.Color.Companion.green
-import com.feet.utils.Color.Companion.red
-import com.feet.utils.Colors
+import com.feet.utils.render.Color.Companion.alpha
+import com.feet.utils.render.Color.Companion.blue
+import com.feet.utils.render.Color.Companion.green
+import com.feet.utils.render.Color.Companion.red
+import com.feet.utils.render.Colors
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.navigation.ScreenRectangle
 import net.minecraft.resources.Identifier

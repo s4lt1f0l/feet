@@ -4,10 +4,10 @@ package com.feet.utils
 
 import com.feet.FeetMod
 import com.feet.FeetMod.mc
-import com.feet.clickgui.settings.RenderableSetting.Companion.withDependency
-import com.feet.clickgui.settings.impl.ActionSetting
-import com.feet.clickgui.settings.impl.NumberSetting
-import com.feet.clickgui.settings.impl.StringSetting
+import com.feet.ui.settings.RenderableSetting.Companion.withDependency
+import com.feet.ui.settings.ActionSetting
+import com.feet.ui.settings.NumberSetting
+import com.feet.ui.settings.StringSetting
 import com.feet.features.Module
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.ClickEvent

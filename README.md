@@ -13,7 +13,7 @@ Open the Click GUI with Right Shift or `/feet`; `/feet edithud` opens the HUD ed
 - **Route Guide**: walks you through each room's waypoints as a numbered route.
 
 **Kuudra**
-- **P5 Timer**: countdown until the lair teleport; in P5 a tracer to Kuudra, a danger ground timer and the last
+- **P5 Timer**: movable countdown HUD until the lair teleport; in P5 a tracer to Kuudra, a danger ground timer and the last
   survivor's solo DPS.
 - **Hit Indicator**: timers for your Ice Spray freeze and Twilight Arrow Poison hits, Last Breath hit messages.
 - **Reminders**: swap-to-Hollow reminder when supplies are done, line to the 2nd supply safespot.

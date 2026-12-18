@@ -1,8 +1,8 @@
 package com.feet.utils.render
 
 import com.feet.FeetMod.mc
-import com.feet.utils.Color
-import com.feet.utils.Colors
+import com.feet.utils.render.Color
+import com.feet.utils.render.Colors
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.util.FormattedCharSequence
 import org.joml.Matrix3x2f
